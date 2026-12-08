@@ -82,6 +82,7 @@ src/components/gamification/ DailyMissionsCard, AchievementIcon (nombre → icon
 src/components/calendar/    CalendarView (cuadrícula lunes-primero, flechas/Home/End con roving tabindex, chips por día, puntos en móvil, panel del día con completar misión, crear misión con la fecha elegida, tareas de equipo enlazan al tablero y dicen "Asignada a …" / "Realizada por …" / "Libre"; arrastrar misiones pendientes y tareas de equipo con `canReschedule` (chips de la celda o filas del panel, HTML5 DnD, sm+) a otro día con UI optimista y toast con Deshacer; botón lápiz por fila abre TaskFormSheet para editar o cambiar fecha (alternativa en móvil/teclado). La celda es un div (drop target) con el botón de selección absoluto debajo y los chips encima; Motion; exporta CalendarSummary (conteos, leyenda, pista de arrastre), WeekView (agenda de 7 días: cada día es drop target con todas sus filas, botón + para crear con esa fecha, "Hoy" resaltado, vencidas por día; Motion), useCalendarTasks(data, hoy, userId, onDropped?) (estado optimista, byDay, completar, mover con Deshacer, arrastre con mouse `dropTarget(key)` (pone `data-calendar-day`) y táctil `touchSource(entry)`: mantener presionado 350 ms levanta la tarea, la tarjeta flotante (TouchDragGhost, portal) sigue al dedo, elementFromPoint encuentra el día, auto-scroll cerca de los bordes, vibración corta; moverse antes = scroll normal; formulario; compartido por mes y semana), touch.ts (constantes y helpers puros: edgeScrollDelta, movedPastTolerance), entries.tsx (Entry, isDone/isPending/isMovable, PersonalRow, OrgRow, EntryRow, TouchDragGhost, TOUCH_HOLD_CLASS)
 src/components/stats/       ColumnChart (columnas simples o apiladas: leyenda, tooltip por hover/foco, etiqueta solo en el pico, "Ver como tabla"), chart-utils (niceMax, compact, SERIES_COLORS validados)
 src/components/dashboard/   UpcomingDeadlines (server: franja de 7 días con conteo → /calendario?dia=, aviso de vencidas, agenda por día máx. 8 filas)
+src/components/calendar/RememberView.tsx  guarda la vista mostrada (mes/semana) en la cookie `tq-calendar-view`; la página la lee si la URL no pide una vista
 src/components/calendar/ownership.ts  ownership()/personName(): "Asignada a …", "Realizada por …", "Libre" (calendario y dashboard)
 src/components/dashboard/   ProgressHero (anillo de nivel con avatar, barra de XP, próximo título, franja Racha/Completadas/Pendientes/Logros→/logros; Motion), OrgTasksSection (tareas de equipo: filtros Mías/Libres, agrupadas por organización, enlace al tablero), TaskSummary (dos columnas en lg: En curso = personales pendientes + de equipo asignadas a mí PENDING/IN_REVIEW por fecha; Completadas = personales + de equipo completadas por mí, recientes primero; 5 por columna + "Ver todas en Misiones"; reusa TaskCard/OrgTaskCard), summary.ts (SUMMARY_PER_COLUMN, compartido server/cliente)
 src/components/task/        TaskList (solo /misiones: filtros Pendientes/Completadas, búsqueda sin acentos y filtro por dificultad; optimistic UI, toasts, animación Motion), optimistic.ts (applyTaskAction: toggle/delete, compartido con TaskSummary), TaskCard (checkbox, menú editar/eliminar), completion.tsx (toggleTaskWithToasts: completar + toasts de XP/misiones/logros/nivel; dashboard y calendario),
@@ -99,7 +100,7 @@ src/lib/validations/auth.ts loginSchema (identifier = correo o usuario), profile
 src/lib/user.ts             fullName, takenProfileFields (email/usuario ya usados; `exceptUserId` ignora la propia cuenta), hashPassword (bcrypt 12)
 src/lib/validations/task.ts taskInputSchema, taskIdSchema, orgTaskInputSchema (+ assigneeId opcional)
 src/lib/xp.ts               XP_BY_DIFFICULTY, xpForLevel, levelFromXp, levelProgress, levelTitle, nextLevelTitle (tabla LEVEL_TITLES)
-src/lib/calendar.ts         parseMonthParam (?mes, cae al mes actual en APP_TIME_ZONE), parseDayParam, addDays, weekdayLabel, relativeDayLabel (Hoy/Mañana/"vie 30 oct"), monthParam, shiftMonth, monthGrid (4–6 semanas), gridRange, monthBounds (inicio/fin del mes en APP_TIME_ZONE como instantes), startOfWeek, weekDays, weekLabel ("2 – 8 de noviembre de 2026"), parseViewParam (?vista=semana), monthLabel, dayLabel (puro)
+src/lib/calendar.ts         parseMonthParam (?mes, cae al mes actual en APP_TIME_ZONE), parseDayParam, addDays, weekdayLabel, relativeDayLabel (Hoy/Mañana/"vie 30 oct"), monthParam, shiftMonth, monthGrid (4–6 semanas), gridRange, monthBounds (inicio/fin del mes en APP_TIME_ZONE como instantes), startOfWeek, weekDays, weekLabel ("2 – 8 de noviembre de 2026"), parseViewParam (vista que pide la URL: vista/mes/semana; si no, la recordada; si no, mes), monthLabel, dayLabel (puro)
 src/lib/data/calendar.ts    getCalendarMonth(userId, mes) → getCalendarRange(userId, {from, to}) (mes o semana): misiones con fecha en el rango, tareas de equipo (mías, o todas las de orgs donde soy OWNER/ADMIN) con assignee y completedBy, pendientes sin fecha; getUpcomingDeadlines(userId, hoy, 7): pendientes (y de equipo en revisión) de hoy a +6 días + vencidas; visibleOrgTasks() = filtro compartido mías/gerente
 src/lib/stats.ts            STAT_RANGES, parseRangeParam, summarize(eventos, rango, hoy) → buckets diarios (≤30) o semanales (90), longestStreak, percentChange (puro)
 src/lib/data/stats.ts       getStats(userId, rango, hoy): eventos de XP (misiones, tareas de equipo que completé, bonos diarios) del doble del rango + rachas
@@ -227,6 +228,7 @@ Migraciones aplicadas: `20261026154201_init`, `20261026184433_daily_missions_ach
 | Task | id, title, description?, difficulty, xpReward, status, dueDate?, completedAt?, userId | FK a User con cascade; índice (userId, status) |
 | DailyMission | id, day ("YYYY-MM-DD" en APP_TIME_ZONE), type, target, xpReward, rewardedAt?, userId | Único (userId, day, type). El progreso NO se guarda: se calcula de las tareas completadas ese día |
 | UserAchievement | id, key, unlockedAt, userId | Único (userId, key). Definiciones en código |
+| LevelUp | id, level, reachedAt, userId | Único (userId, level). Lo escribe solo `addUserXp`; bajar de nivel borra sus filas |
 
 | Organization | id, name, slug (unique), joinCode? (unique, sin guion; null = desactivado) | |
 | Membership | id, role (OrgRole), organizationId, userId | Único (organizationId, userId); un solo OWNER (el creador) |
@@ -319,6 +321,8 @@ Plantilla en `.env.example` (copiar a `.env`):
 - 2026-10-28: Historial derivado de las tablas existentes (sin tabla de eventos): muestra solo lo que sigue en pie, igual que la XP; descompletar o reabrir lo quita. Paginación por cursor de instante (`antes`), extendiendo la página cuando hay empates (misión + bono comparten `now`).
 - 2026-12-08: Las tareas de equipo cuentan para la racha (dashboard, estadísticas y logros de racha) y no para misiones diarias. Cuentan ya aprobadas, en el día en que se entregaron (`submittedAt`, o `completedAt` si no hubo revisión), para que una revisión lenta no cueste el día. Reabrir o eliminar la tarea quita ese día de la racha; los logros ya ganados se conservan.
 - 2026-12-08: 20 logros. Para agregar uno: entrada en CHALLENGES (`gamification/achievements.ts`), su dato en `getAchievementStats` y el icono en AchievementIcon; el logro final se ajusta solo y quien ya lo tiene lo conserva. Abrir /logros otorga los ya cumplidos, así los logros nuevos son retroactivos.
+- 2026-12-08: Subidas de nivel en tabla LevelUp, desde esta fecha (las anteriores no se reconstruyen: borrar tareas conserva la XP, así que las fechas serían inventadas). Todo cambio de XP debe pasar por `addUserXp`. Si se pierde XP y baja el nivel, la subida sale del historial.
+- 2026-12-08: La vista del calendario se recuerda por navegador con una cookie escrita en el cliente (si la pusiera la petición, un prefetch la cambiaría).
 
 ## Pendientes / deuda técnica
 En curso — organizaciones (idea del usuario 2026-10-26)
@@ -358,14 +362,15 @@ Prioridad 2 — funcionalidad
 - [x] Calendario mensual.
 - [x] Estadísticas personales.
 - [x] Historial de actividad.
-- [ ] Historial: subidas de nivel y tareas reabiertas (hoy no se registran como eventos).
+- [x] Historial: subidas de nivel (en Todo y Logros).
+- [ ] Historial: tareas reabiertas (hoy no se registran como eventos).
 - [ ] Estadísticas de equipo para dueños/admins.
 - [x] Calendario: arrastrar misiones personales para cambiar la fecha.
 - [x] Unirse a una organización con código (además de la invitación por correo).
 - [x] Calendario: dueños/admins arrastran tareas de equipo pendientes; el asignado recibe aviso.
 - [x] Calendario: vista semanal (agenda).
 - [x] Calendario: arrastre táctil (mantener presionado y arrastrar).
-- [ ] Calendario: recordar la última vista elegida.
+- [x] Calendario: recordar la última vista elegida.
 - [ ] Pruebas de integración dependen de la hora real: si cruzan la medianoche de Ciudad de México podrían fallar (bajo riesgo).
 
 Prioridad 3 — UX
@@ -382,6 +387,7 @@ Prioridad 4 — estabilidad
 - [ ] Tests e2e de navegador (Playwright) para el flujo de UI.
 
 ## Historial
+- 2026-12-08: Rama `feat/level-history-calendar-view` (sobre `feat/more-achievements`): subidas de nivel en el historial (migración `level_up`) y el calendario recuerda la última vista. 313 pruebas pasan, build OK.
 - 2026-12-08: Rama `feat/more-achievements` (sobre `feat/team-tasks-streak`): 10 logros nuevos (20 en total), el último es obtener todos los demás. 311 pruebas pasan, build OK.
 - 2026-12-08: Rama `feat/team-tasks-streak` (sobre `feat/realtime-notifications`): las tareas de equipo cuentan para la racha, no para misiones diarias. 309 pruebas pasan, build OK (requiere Node 20: `nvm use 20.19.3`).
 - 2026-11-03: Rama `feat/realtime-notifications` (sobre `main`): campana en tiempo real (SSE), avisos de asignación e invitación, aceptar/rechazar invitaciones en /organizaciones, migración `notification_assigned_invited`. 307 pruebas pasan, build OK.

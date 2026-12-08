@@ -32,6 +32,7 @@ export type HistoryItem =
       approvedBy: string | null;
     })
   | (Base & { kind: "bonus"; mission: DailyMissionType; xp: number })
+  | (Base & { kind: "level"; level: number })
   | (Base & { kind: "achievement"; key: string });
 
 export interface HistoryPage {
@@ -57,7 +58,7 @@ function onTime(completedAt: Date, dueDate: Date | null): boolean | null {
 
 /**
  * What the user has achieved, newest first: completed missions, team tasks they completed,
- * daily mission bonuses and unlocked achievements. Only what still stands (an un-completed task
+ * daily mission bonuses, levels reached and unlocked achievements. Only what still stands (an un-completed task
  * or a bonus taken back leaves the history, just like its XP).
  */
 export async function getHistory(
@@ -68,7 +69,7 @@ export async function getHistory(
   const lt = before ?? undefined;
   const wants = (...filters: HistoryFilter[]) => filter === "all" || filters.includes(filter);
 
-  const [tasks, orgTasks, missions, achievements] = await Promise.all([
+  const [tasks, orgTasks, missions, levelUps, achievements] = await Promise.all([
     wants("missions")
       ? prisma.task.findMany({
           where: { userId, status: "COMPLETED", completedAt: { not: null, lt } },
@@ -100,6 +101,14 @@ export async function getHistory(
           orderBy: { rewardedAt: "desc" },
           take,
           select: { id: true, type: true, xpReward: true, rewardedAt: true },
+        })
+      : [],
+    wants("achievements")
+      ? prisma.levelUp.findMany({
+          where: { userId, reachedAt: { lt } },
+          orderBy: [{ reachedAt: "desc" }, { level: "desc" }],
+          take,
+          select: { id: true, level: true, reachedAt: true },
         })
       : [],
     wants("achievements")
@@ -140,6 +149,7 @@ export async function getHistory(
       mission: m.type,
       xp: m.xpReward,
     })),
+    ...levelUps.map((l) => ({ kind: "level" as const, id: l.id, at: l.reachedAt.toISOString(), level: l.level })),
     ...achievements.map((a) => ({ kind: "achievement" as const, id: a.id, at: a.unlockedAt.toISOString(), key: a.key })),
   ].sort((a, b) => b.at.localeCompare(a.at));
 

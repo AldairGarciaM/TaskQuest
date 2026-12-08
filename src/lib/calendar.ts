@@ -89,9 +89,21 @@ export function weekDays(monday: string): string[] {
 
 export type CalendarViewMode = "month" | "week";
 
-/** `?vista=semana` shows a week; anything else, the month. */
-export function parseViewParam(param: string | string[] | undefined): CalendarViewMode {
-  return param === "semana" ? "week" : "month";
+/** Holds the last CalendarViewMode shown in this browser. */
+export const CALENDAR_VIEW_COOKIE = "tq-calendar-view";
+
+/**
+ * The view the URL asks for (`?vista=mes|semana`, or implied by `mes` / `semana`); without one,
+ * the last one used, and the month the first time.
+ */
+export function parseViewParam(
+  params: Partial<Record<"vista" | "mes" | "semana", string | string[]>>,
+  remembered?: string,
+): CalendarViewMode {
+  if (params.vista === "semana") return "week";
+  if (params.vista === "mes" || params.mes) return "month";
+  if (params.semana) return "week";
+  return remembered === "week" ? "week" : "month";
 }
 
 /** First and last day keys shown by monthGrid, inclusive. */

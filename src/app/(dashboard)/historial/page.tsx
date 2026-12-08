@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronDown, History, Target, Users } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronsUp, History, Target, Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -18,6 +18,7 @@ import { ACHIEVEMENTS_BY_KEY } from "@/lib/gamification/achievements";
 import { DAILY_CATALOG } from "@/lib/gamification/daily";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
+import { levelTitle } from "@/lib/xp";
 
 export const metadata: Metadata = {
   title: "Historial · TaskQuest",
@@ -34,7 +35,7 @@ const EMPTY: Record<HistoryFilter, string> = {
   all: "Aún no hay nada en tu historial. Completa una misión y aparecerá aquí.",
   missions: "Todavía no completas misiones personales.",
   team: "Todavía no completas tareas de equipo.",
-  achievements: "Aún no desbloqueas logros.",
+  achievements: "Aún no desbloqueas logros ni subes de nivel.",
 };
 
 const timeFormatter = new Intl.DateTimeFormat("es-MX", { hour: "2-digit", minute: "2-digit", timeZone: APP_TIME_ZONE });
@@ -58,7 +59,7 @@ function href(filter: HistoryFilter, before?: string) {
 }
 
 function xpOf(item: HistoryItem) {
-  return item.kind === "achievement" ? 0 : item.xp;
+  return "xp" in item ? item.xp : 0;
 }
 
 interface HistoryPageProps {
@@ -210,6 +211,17 @@ function HistoryRow({ item }: { item: HistoryItem }) {
       );
       title = <>Misión diaria: {mission.title}</>;
       meta = "Bono por cumplir el objetivo del día";
+      break;
+    }
+    case "level": {
+      const rank = levelTitle(item.level);
+      icon = (
+        <span className="grid size-9 place-items-center rounded-xl bg-violet-500/15 text-violet-300">
+          <ChevronsUp size={16} aria-hidden />
+        </span>
+      );
+      title = <>Subiste a nivel {item.level}</>;
+      meta = rank === levelTitle(item.level - 1) ? rank : `Nuevo título: ${rank}`;
       break;
     }
     case "achievement": {

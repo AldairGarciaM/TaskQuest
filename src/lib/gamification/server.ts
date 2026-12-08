@@ -199,16 +199,28 @@ export async function unlockAchievements(db: Db, userId: string, level: number, 
   return (await syncAchievements(db, userId, level, now)).newKeys;
 }
 
-/** Adds (or with a negative delta, takes back) XP, never below 0, and recomputes the level. */
-export async function addUserXp(db: Db, userId: string, delta: number) {
-  const before = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { level: true } });
-  const { xp } = await db.user.update({
+/**
+ * Adds (or with a negative delta, takes back) XP, never below 0, recomputes the level and records
+ * the levels gained. Levels lost leave the history, like the XP that paid for them.
+ */
+export async function addUserXp(db: Db, userId: string, delta: number, now = new Date()) {
+  // The increment locks the row, so the level it returns is current even with parallel completions.
+  const { xp, level: previous } = await db.user.update({
     where: { id: userId },
     data: { xp: { increment: delta } },
-    select: { xp: true },
+    select: { xp: true, level: true },
   });
   const safeXp = Math.max(0, xp);
   const level = levelFromXp(safeXp);
   await db.user.update({ where: { id: userId }, data: { xp: safeXp, level } });
-  return { xp: safeXp, level, leveledUp: level > before.level };
+
+  if (level > previous) {
+    await db.levelUp.createMany({
+      data: Array.from({ length: level - previous }, (_, i) => ({ userId, level: previous + 1 + i, reachedAt: now })),
+      skipDuplicates: true,
+    });
+  } else if (level < previous) {
+    await db.levelUp.deleteMany({ where: { userId, level: { gt: level } } });
+  }
+  return { xp: safeXp, level, leveledUp: level > previous };
 }

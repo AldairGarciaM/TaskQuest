@@ -81,10 +81,15 @@ describe("weeks", () => {
     expect(weekLabel("2026-12-28")).toBe("28 de diciembre de 2026 – 3 de enero de 2027");
   });
 
-  it("reads the view from ?vista=", () => {
-    expect(parseViewParam("semana")).toBe("week");
-    expect(parseViewParam(undefined)).toBe("month");
-    expect(parseViewParam(["semana"])).toBe("month");
+  it("takes the view from the URL, else the remembered one, else the month", () => {
+    expect(parseViewParam({ vista: "semana" }, "month")).toBe("week");
+    expect(parseViewParam({ vista: "mes" }, "week")).toBe("month");
+    expect(parseViewParam({ mes: "2026-10" }, "week")).toBe("month");
+    expect(parseViewParam({ semana: "2026-10-26" }, "month")).toBe("week");
+    expect(parseViewParam({}, "week")).toBe("week");
+    expect(parseViewParam({}, "nope")).toBe("month");
+    expect(parseViewParam({})).toBe("month");
+    expect(parseViewParam({ vista: ["semana"] })).toBe("month");
   });
 });
 

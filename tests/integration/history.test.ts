@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { createTask, setTaskCompleted } from "@/app/actions/tasks";
 import { getHistory, parseCursor, parseHistoryFilter } from "@/lib/data/history";
+import { addUserXp } from "@/lib/gamification/server";
 import { prisma } from "@/lib/prisma";
 
-import { createUser } from "./helpers";
+import { createSignedInUser, createUser } from "./helpers";
 
 const at = (iso: string) => new Date(iso);
 
@@ -77,6 +79,31 @@ describe("getHistory", () => {
     const second = await getHistory(me.id, { limit: 2, before: parseCursor(first.nextCursor!) });
     expect(second.items.map((i) => i.kind)).toEqual(["achievement", "personal"]);
     expect(second.nextCursor).toBeNull();
+  });
+
+  it("records the level a mission reaches and drops it when the mission is undone", async () => {
+    const me = await createSignedInUser({ xp: 90 });
+    await createTask({ title: "Sube", difficulty: "EASY" });
+    const task = await prisma.task.findFirstOrThrow({ where: { userId: me.id } });
+    const levels = async () =>
+      (await getHistory(me.id, { filter: "achievements" })).items.flatMap((i) => (i.kind === "level" ? [i.level] : []));
+
+    expect(await setTaskCompleted(task.id, true)).toMatchObject({ ok: true, level: 2, leveledUp: true });
+    expect(await levels()).toEqual([2]);
+    expect((await getHistory(me.id, { filter: "missions" })).items.every((i) => i.kind !== "level")).toBe(true);
+
+    await setTaskCompleted(task.id, false);
+    expect(await levels()).toEqual([]);
+  });
+
+  it("records every level of a jump once, even with parallel gains", async () => {
+    const me = await createUser();
+    const gains = await Promise.all([1, 2, 3].map(() => prisma.$transaction((tx) => addUserXp(tx, me.id, 100))));
+    expect(gains.filter((g) => g.leveledUp)).toHaveLength(2);
+    await addUserXp(prisma, me.id, 700);
+
+    const rows = await prisma.levelUp.findMany({ where: { userId: me.id }, orderBy: { level: "asc" } });
+    expect(rows.map((r) => r.level)).toEqual([2, 3, 4, 5]);
   });
 
   it("parses its URL params defensively", () => {

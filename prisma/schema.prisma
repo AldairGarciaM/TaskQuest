@@ -58,6 +58,7 @@ model User {
   tasks               Task[]
   dailyMissions       DailyMission[]
   achievements        UserAchievement[]
+  levelUps            LevelUp[]
   memberships         Membership[]
   invitations         Invitation[]
 
@@ -116,6 +117,19 @@ model UserAchievement {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, key])
+}
+
+/// When the user reached each level they currently hold (losing XP below a level deletes its row).
+/// Levels reached before this table existed have no row.
+model LevelUp {
+  id        String   @id @default(cuid())
+  level     Int
+  reachedAt DateTime @default(now())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, level])
 }
 
 model Organization {

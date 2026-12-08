@@ -4,11 +4,11 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { dueDateFromInput } from "@/lib/dates";
-import { syncDailyMissions, unlockAchievements } from "@/lib/gamification/server";
+import { addUserXp, syncDailyMissions, unlockAchievements } from "@/lib/gamification/server";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
 import { dueDateSchema, taskIdSchema, taskInputSchema, type TaskFieldErrors } from "@/lib/validations/task";
-import { levelFromXp, XP_BY_DIFFICULTY } from "@/lib/xp";
+import { XP_BY_DIFFICULTY } from "@/lib/xp";
 
 type Failure = { ok: false; error?: string; fieldErrors?: TaskFieldErrors };
 type Result<T = object> = ({ ok: true } & T) | Failure;
@@ -177,19 +177,7 @@ export async function setTaskCompleted(
       const xpDelta = done.data ? task.xpReward : -task.xpReward;
       const daily = await syncDailyMissions(tx, user.id, now);
 
-      const { xp } = await tx.user.update({
-        where: { id: user.id },
-        data: { xp: { increment: xpDelta + daily.xpDelta } },
-        select: { xp: true },
-      });
-
-      const safeXp = Math.max(0, xp);
-      const level = levelFromXp(safeXp);
-      await tx.user.update({
-        where: { id: user.id },
-        data: { xp: safeXp, level },
-      });
-
+      const { level, leveledUp } = await addUserXp(tx, user.id, xpDelta + daily.xpDelta, now);
       const achievements = done.data ? await unlockAchievements(tx, user.id, level, now) : [];
 
       return {
@@ -198,7 +186,7 @@ export async function setTaskCompleted(
         dailyRewards: daily.rewarded,
         achievements,
         level,
-        leveledUp: level > current.level,
+        leveledUp,
       };
     });
 

@@ -1,11 +1,14 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Link from "next/link";
 
 import CalendarView from "@/components/calendar/CalendarView";
+import RememberView from "@/components/calendar/RememberView";
 import WeekView from "@/components/calendar/WeekView";
 import {
   addDays,
+  CALENDAR_VIEW_COOKIE,
   monthLabel,
   monthParam,
   parseDayParam,
@@ -41,7 +44,7 @@ const weekHref = (monday: string) => `/calendario?vista=semana&semana=${monday}`
 export default async function CalendarPage({ searchParams }: CalendarPageProps) {
   const user = await requireUser();
   const params = await searchParams;
-  const view = parseViewParam(params.vista);
+  const view = parseViewParam(params, (await cookies()).get(CALENDAR_VIEW_COOKIE)?.value);
   const day = parseDayParam(params.dia);
   const today = dayKey(new Date());
 
@@ -68,6 +71,7 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
 
   return (
     <div className="space-y-6">
+      <RememberView view={view} />
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-3xl font-bold">Calendario</h1>
@@ -118,7 +122,7 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
             </Link>
             {!isCurrent && (
               <Link
-                href={isMonth ? "/calendario" : "/calendario?vista=semana"}
+                href={isMonth ? "/calendario?vista=mes" : "/calendario?vista=semana"}
                 className="ml-1 flex h-10 items-center rounded-xl border border-slate-800 px-4 text-sm text-slate-300 transition-colors duration-150 hover:bg-slate-800"
               >
                 Hoy

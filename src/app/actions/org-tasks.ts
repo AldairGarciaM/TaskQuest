@@ -315,7 +315,7 @@ async function payCompletion(
   });
   if (count === 0) return null;
 
-  const { level, leveledUp } = await addUserXp(tx, assigneeId, task.xpReward);
+  const { level, leveledUp } = await addUserXp(tx, assigneeId, task.xpReward, now);
   const achievements = await unlockAchievements(tx, assigneeId, level, now);
   return { xpDelta: task.xpReward, achievements, level, leveledUp };
 }
