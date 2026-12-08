@@ -160,3 +160,10 @@ export function weekLabel(monday: string): string {
 export function dayLabel(key: string): string {
   return longDayFormatter.format(new Date(`${key}T00:00:00.000Z`));
 }
+
+const shortDayFormatter = new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "short", timeZone: "UTC" });
+
+/** "28 oct", for chart axes. */
+export function shortDayLabel(key: string): string {
+  return shortDayFormatter.format(new Date(`${key}T00:00:00.000Z`)).replace(".", "");
+}

@@ -30,7 +30,7 @@ export async function getStats(userId: string, range: StatRange, today: string):
     }),
     prisma.orgTask.findMany({
       where: { completedById: userId, status: "COMPLETED", completedAt: { gte: since } },
-      select: { awardedXp: true, difficulty: true, completedAt: true, dueDate: true },
+      select: { awardedXp: true, difficulty: true, submittedAt: true, completedAt: true, dueDate: true },
     }),
     prisma.dailyMission.findMany({
       where: { userId, rewardedAt: { not: null }, day: { gte: firstDay } },
@@ -52,7 +52,8 @@ export async function getStats(userId: string, range: StatRange, today: string):
       xp: t.awardedXp,
       source: "team" as const,
       difficulty: t.difficulty,
-      onTime: onTime(t.completedAt!, t.dueDate),
+      // Handed in by its due date counts as on time, however long the review took.
+      onTime: onTime(t.submittedAt ?? t.completedAt!, t.dueDate),
     })),
     ...missions.map((m) => ({ day: m.day, xp: m.xpReward, source: "bonus" as const })),
   ];

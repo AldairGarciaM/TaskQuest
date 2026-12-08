@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import OrganizationTabs from "@/components/organization/OrganizationTabs";
 import RoleBadge from "@/components/organization/RoleBadge";
+import { canManageTasks } from "@/lib/organizations/permissions";
 
 import { loadOrganization } from "./organization";
 
@@ -28,7 +29,11 @@ export default async function OrganizationLayout({ children, params }: LayoutPro
           <h1 className="text-3xl font-bold break-words">{organization.name}</h1>
           <RoleBadge role={organization.myRole} />
         </div>
-        <OrganizationTabs slug={organization.slug} memberCount={organization.members.length} />
+        <OrganizationTabs
+          slug={organization.slug}
+          memberCount={organization.members.length}
+          showStats={canManageTasks(organization.myRole)}
+        />
       </header>
 
       {children}

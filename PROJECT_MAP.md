@@ -48,6 +48,7 @@ src/app/(dashboard)/organizaciones/page.tsx         /organizaciones: crear + lis
 src/app/(dashboard)/organizaciones/[slug]/layout.tsx      cabecera (nombre, rol) + pestañas Tablero/Miembros
 src/app/(dashboard)/organizaciones/[slug]/organization.ts loadOrganization(slug) con cache(); no miembro → redirect a la lista
 src/app/(dashboard)/organizaciones/[slug]/page.tsx        tablero: tareas del equipo + ranking
+src/app/(dashboard)/organizaciones/[slug]/estadisticas/page.tsx  ?rango=7|30|90, solo dueño/admin (los demás → tablero): tablero ahora, rendimiento del periodo, completadas por día/semana y tabla por persona
 src/app/(dashboard)/organizaciones/[slug]/miembros/page.tsx  dos columnas en lg (solo si eres dueño/admin): lista de miembros | Agregar miembros (invitar por correo, código, pendientes); zona de peligro abajo
 src/app/actions/account.ts  changePassword, updateProfile
 src/components/account/     ChangePasswordForm (tras cambiarla vuelve a iniciar sesión con la nueva vía signIn; si falla → login), EditProfileForm (nombre, apellidos, usuario, correo; valida en cliente, avisa si no hay cambios y pide confirmación con ConfirmDialog tone="primary")
@@ -80,7 +81,7 @@ src/components/organization/OrganizationTabs.tsx  pestañas Tablero/Miembros
 src/components/invitation/  AcceptInvitationButton, InvitationSignupForm (correo fijo), SwitchAccountButton
 src/components/gamification/ DailyMissionsCard, AchievementIcon (nombre → icono Lucide)
 src/components/calendar/    CalendarView (cuadrícula lunes-primero, flechas/Home/End con roving tabindex, chips por día, puntos en móvil, panel del día con completar misión, crear misión con la fecha elegida, tareas de equipo enlazan al tablero y dicen "Asignada a …" / "Realizada por …" / "Libre"; arrastrar misiones pendientes y tareas de equipo con `canReschedule` (chips de la celda o filas del panel, HTML5 DnD, sm+) a otro día con UI optimista y toast con Deshacer; botón lápiz por fila abre TaskFormSheet para editar o cambiar fecha (alternativa en móvil/teclado). La celda es un div (drop target) con el botón de selección absoluto debajo y los chips encima; Motion; exporta CalendarSummary (conteos, leyenda, pista de arrastre), WeekView (agenda de 7 días: cada día es drop target con todas sus filas, botón + para crear con esa fecha, "Hoy" resaltado, vencidas por día; Motion), useCalendarTasks(data, hoy, userId, onDropped?) (estado optimista, byDay, completar, mover con Deshacer, arrastre con mouse `dropTarget(key)` (pone `data-calendar-day`) y táctil `touchSource(entry)`: mantener presionado 350 ms levanta la tarea, la tarjeta flotante (TouchDragGhost, portal) sigue al dedo, elementFromPoint encuentra el día, auto-scroll cerca de los bordes, vibración corta; moverse antes = scroll normal; formulario; compartido por mes y semana), touch.ts (constantes y helpers puros: edgeScrollDelta, movedPastTolerance), entries.tsx (Entry, isDone/isPending/isMovable, PersonalRow, OrgRow, EntryRow, TouchDragGhost, TOUCH_HOLD_CLASS)
-src/components/stats/       ColumnChart (columnas simples o apiladas: leyenda, tooltip por hover/foco, etiqueta solo en el pico, "Ver como tabla"), chart-utils (niceMax, compact, SERIES_COLORS validados)
+src/components/stats/       RangeNav, PeriodChange, StatTile (compartidos por estadísticas personales y de equipo), ColumnChart (columnas simples o apiladas: leyenda, tooltip por hover/foco, etiqueta solo en el pico, "Ver como tabla"), chart-utils (niceMax, compact, SERIES_COLORS validados)
 src/components/dashboard/   UpcomingDeadlines (server: franja de 7 días con conteo → /calendario?dia=, aviso de vencidas, agenda por día máx. 8 filas)
 src/components/calendar/RememberView.tsx  guarda la vista mostrada (mes/semana) en la cookie `tq-calendar-view`; la página la lee si la URL no pide una vista
 src/components/calendar/ownership.ts  ownership()/personName(): "Asignada a …", "Realizada por …", "Libre" (calendario y dashboard)
@@ -104,6 +105,7 @@ src/lib/calendar.ts         parseMonthParam (?mes, cae al mes actual en APP_TIME
 src/lib/data/calendar.ts    getCalendarMonth(userId, mes) → getCalendarRange(userId, {from, to}) (mes o semana): misiones con fecha en el rango, tareas de equipo (mías, o todas las de orgs donde soy OWNER/ADMIN) con assignee y completedBy, pendientes sin fecha; getUpcomingDeadlines(userId, hoy, 7): pendientes (y de equipo en revisión) de hoy a +6 días + vencidas; visibleOrgTasks() = filtro compartido mías/gerente
 src/lib/stats.ts            STAT_RANGES, parseRangeParam, summarize(eventos, rango, hoy) → buckets diarios (≤30) o semanales (90), longestStreak, percentChange (puro)
 src/lib/data/stats.ts       getStats(userId, rango, hoy): eventos de XP (misiones, tareas de equipo que completé, bonos diarios) del doble del rango + rachas
+src/lib/data/org-stats.ts     getOrgStats(orgId, miembros, rango, hoy): estado actual, periodo vs anterior, mediana de revisión, por persona y exmiembros; quien llama valida canManageTasks
 src/lib/data/history.ts     getHistory(userId, {filter, before, limit=30}): misiones completadas, tareas de equipo que completé (aprobada por …), bonos diarios y logros, más reciente primero; cursor por instante sin partir empates; parseHistoryFilter, parseCursor
 src/lib/dates.ts            APP_TIME_ZONE, dayKey, startOfDayInZone (medianoche local → instante UTC), dueDate ↔ input, currentStreak
 src/lib/data/dashboard.ts   getPersonalTasks(userId) (usada por /misiones), getDashboardData(userId) + tipo TaskDTO (incluye dailyMissions y conteo de logros)
@@ -165,6 +167,7 @@ tests/integration/          Server Actions y login contra la BD `<db>_test`
 | `/logros` | `src/app/(dashboard)/logros/page.tsx` | Protegida; logros del usuario |
 | `/organizaciones` | `src/app/(dashboard)/organizaciones/page.tsx` | Protegida; muestra «Invitaciones para ti» (#invitaciones) si hay |
 | `/organizaciones/[slug]` | `src/app/(dashboard)/organizaciones/[slug]/page.tsx` | Protegida; solo miembros. Tablero + ranking mensual; `?mes=YYYY-MM` (futuro → mes actual) |
+| `/organizaciones/[slug]/estadisticas` | `src/app/(dashboard)/organizaciones/[slug]/estadisticas/page.tsx` | Protegida; solo dueño/admin |
 | `/organizaciones/[slug]/miembros` | `src/app/(dashboard)/organizaciones/[slug]/miembros/page.tsx` | Protegida; solo miembros |
 | `/invitaciones/[token]` | `src/app/invitaciones/[token]/page.tsx` | Pública (el proxy la deja pasar sin sesión) |
 | `/auth/login` | `src/app/auth/login/page.tsx` | Funcional |
@@ -323,6 +326,7 @@ Plantilla en `.env.example` (copiar a `.env`):
 - 2026-12-08: 20 logros. Para agregar uno: entrada en CHALLENGES (`gamification/achievements.ts`), su dato en `getAchievementStats` y el icono en AchievementIcon; el logro final se ajusta solo y quien ya lo tiene lo conserva. Abrir /logros otorga los ya cumplidos, así los logros nuevos son retroactivos.
 - 2026-12-08: Subidas de nivel en tabla LevelUp, desde esta fecha (las anteriores no se reconstruyen: borrar tareas conserva la XP, así que las fechas serían inventadas). Todo cambio de XP debe pasar por `addUserXp`. Si se pierde XP y baja el nivel, la subida sale del historial.
 - 2026-12-08: La vista del calendario se recuerda por navegador con una cookie escrita en el cliente (si la pusiera la petición, un prefetch la cambiaría).
+- 2026-12-08: "A tiempo" en tareas de equipo = entregada (`submittedAt`) a más tardar el día límite, aunque se apruebe después (estadísticas personales y de equipo). Las completadas se agrupan por día de aprobación, igual que el ranking.
 
 ## Pendientes / deuda técnica
 En curso — organizaciones (idea del usuario 2026-10-26)
@@ -364,7 +368,7 @@ Prioridad 2 — funcionalidad
 - [x] Historial de actividad.
 - [x] Historial: subidas de nivel (en Todo y Logros).
 - [ ] Historial: tareas reabiertas (hoy no se registran como eventos).
-- [ ] Estadísticas de equipo para dueños/admins.
+- [x] Estadísticas de equipo para dueños/admins.
 - [x] Calendario: arrastrar misiones personales para cambiar la fecha.
 - [x] Unirse a una organización con código (además de la invitación por correo).
 - [x] Calendario: dueños/admins arrastran tareas de equipo pendientes; el asignado recibe aviso.
@@ -387,6 +391,7 @@ Prioridad 4 — estabilidad
 - [ ] Tests e2e de navegador (Playwright) para el flujo de UI.
 
 ## Historial
+- 2026-12-08: Rama `feat/org-stats` (sobre `feat/level-history-calendar-view`): estadísticas de equipo para dueño/admin. 317 pruebas pasan, build OK.
 - 2026-12-08: Rama `feat/level-history-calendar-view` (sobre `feat/more-achievements`): subidas de nivel en el historial (migración `level_up`) y el calendario recuerda la última vista. 313 pruebas pasan, build OK.
 - 2026-12-08: Rama `feat/more-achievements` (sobre `feat/team-tasks-streak`): 10 logros nuevos (20 en total), el último es obtener todos los demás. 311 pruebas pasan, build OK.
 - 2026-12-08: Rama `feat/team-tasks-streak` (sobre `feat/realtime-notifications`): las tareas de equipo cuentan para la racha, no para misiones diarias. 309 pruebas pasan, build OK (requiere Node 20: `nvm use 20.19.3`).

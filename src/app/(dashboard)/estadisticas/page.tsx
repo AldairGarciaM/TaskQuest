@@ -1,16 +1,17 @@
-import { ArrowDownRight, ArrowUpRight, Flame, ListChecks, Timer, type LucideIcon } from "lucide-react";
+import { Flame, ListChecks, Timer } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 
 import { DIFFICULTIES, DifficultyStyles } from "@/app/constants/taskDifficulty";
 import ColumnChart, { type ChartColumn } from "@/components/stats/ColumnChart";
 import { compact, SERIES_COLORS } from "@/components/stats/chart-utils";
-import { relativeDayLabel, weekdayLabel, WEEKDAY_LABELS } from "@/lib/calendar";
+import PeriodChange from "@/components/stats/PeriodChange";
+import RangeNav from "@/components/stats/RangeNav";
+import StatTile from "@/components/stats/StatTile";
+import { relativeDayLabel, shortDayLabel, weekdayLabel, WEEKDAY_LABELS } from "@/lib/calendar";
 import { getStats } from "@/lib/data/stats";
 import { dayKey } from "@/lib/dates";
 import { requireUser } from "@/lib/session";
-import { bucketDays, parseRangeParam, percentChange, STAT_RANGES, type XpSource } from "@/lib/stats";
-import { cn } from "@/lib/utils";
+import { bucketDays, parseRangeParam, type XpSource } from "@/lib/stats";
 
 export const metadata: Metadata = {
   title: "Estadísticas · TaskQuest",
@@ -21,12 +22,6 @@ const XP_SERIES = [
   { key: "bonus", label: "Bonos diarios", color: SERIES_COLORS.bonus },
   { key: "team", label: "Tareas de equipo", color: SERIES_COLORS.team },
 ] satisfies { key: XpSource; label: string; color: string }[];
-
-const shortDate = new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "short", timeZone: "UTC" });
-
-function axisDate(key: string) {
-  return shortDate.format(new Date(`${key}T00:00:00.000Z`)).replace(".", "");
-}
 
 function days(n: number) {
   return `${n} ${n === 1 ? "día" : "días"}`;
@@ -42,15 +37,14 @@ export default async function StatsPage({ searchParams }: StatsPageProps) {
   const today = dayKey(new Date());
   const stats = await getStats(user.id, range, today);
 
-  const change = percentChange(stats.xp, stats.previousXp);
   const onTimeRate = stats.dated > 0 ? Math.round((stats.onTime / stats.dated) * 100) : null;
   const weekly = bucketDays(range) > 1;
   const per = weekly ? "semana" : "día";
 
   const xpColumns: ChartColumn<XpSource>[] = stats.buckets.map((b) => ({
     key: b.from,
-    label: range === 7 ? weekdayLabel(b.from) : axisDate(b.from),
-    title: weekly ? `${axisDate(b.from)} – ${axisDate(b.to)}` : relativeDayLabel(b.from, today),
+    label: range === 7 ? weekdayLabel(b.from) : shortDayLabel(b.from),
+    title: weekly ? `${shortDayLabel(b.from)} – ${shortDayLabel(b.to)}` : relativeDayLabel(b.from, today),
     values: b.xp,
   }));
   const weekdayColumns: ChartColumn<"tasks">[] = WEEKDAY_LABELS.map((label, i) => ({
@@ -69,43 +63,19 @@ export default async function StatsPage({ searchParams }: StatsPageProps) {
           <p className="text-slate-400">Cómo vas ganando XP y qué días rindes más.</p>
         </div>
 
-        <nav aria-label="Periodo" className="flex flex-wrap rounded-xl border border-slate-800 bg-slate-900 p-1">
-          {STAT_RANGES.map((value) => (
-            <Link
-              key={value}
-              href={`/estadisticas?rango=${value}`}
-              aria-current={value === range ? "page" : undefined}
-              className={cn(
-                "rounded-lg px-3 py-1.5 text-sm transition-colors duration-150",
-                value === range ? "bg-slate-800 text-slate-50" : "text-slate-400 hover:text-slate-200",
-              )}
-            >
-              {value} días
-            </Link>
-          ))}
-        </nav>
+        <RangeNav basePath="/estadisticas" range={range} />
       </header>
 
       <section aria-label="Resumen" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr_1fr]">
         <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
           <p className="text-sm text-slate-400">XP ganada en {range} días</p>
           <p className="mt-1 text-5xl font-bold text-slate-50 tabular-nums">{stats.xp.toLocaleString("es-MX")}</p>
-          <p className="mt-2 flex flex-wrap items-center gap-1 text-sm">
-            {change === null ? (
-              <span className="text-slate-500">Sin XP en el periodo anterior para comparar</span>
-            ) : (
-              <>
-                <span
-                  className={cn("flex items-center gap-0.5 font-semibold", change >= 0 ? "text-emerald-300" : "text-rose-300")}
-                >
-                  {change >= 0 ? <ArrowUpRight size={15} aria-hidden /> : <ArrowDownRight size={15} aria-hidden />}
-                  {change > 0 ? "+" : ""}
-                  {change}%
-                </span>
-                <span className="text-slate-500">vs. los {range} días anteriores</span>
-              </>
-            )}
-          </p>
+          <PeriodChange
+            current={stats.xp}
+            previous={stats.previousXp}
+            range={range}
+            empty="Sin XP en el periodo anterior para comparar"
+          />
           <p className="mt-3 text-xs text-slate-500">
             Nivel {stats.level} · {compact(stats.totalXp)} XP en total
           </p>
@@ -187,25 +157,6 @@ export default async function StatsPage({ searchParams }: StatsPageProps) {
           />
         </section>
       </div>
-    </div>
-  );
-}
-
-interface StatTileProps {
-  icon: LucideIcon;
-  label: string;
-  value: string;
-  detail: string;
-}
-
-function StatTile({ icon: Icon, label, value, detail }: StatTileProps) {
-  return (
-    <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
-      <p className="flex items-center gap-2 text-sm text-slate-400">
-        <Icon size={15} className="text-slate-500" aria-hidden /> {label}
-      </p>
-      <p className="mt-2 text-3xl font-semibold text-slate-50 tabular-nums">{value}</p>
-      <p className="mt-1 text-xs text-slate-500">{detail}</p>
     </div>
   );
 }

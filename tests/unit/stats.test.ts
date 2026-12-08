@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { compact, niceMax } from "@/components/stats/chart-utils";
-import { bucketDays, longestStreak, parseRangeParam, percentChange, summarize, type XpEvent } from "@/lib/stats";
+import { bucketDays, durationLabel, longestStreak, median, parseRangeParam, percentChange, summarize, type XpEvent } from "@/lib/stats";
 
 const TODAY = "2026-10-28";
 
@@ -74,5 +74,24 @@ describe("percentChange / chart utils", () => {
   it("rounds axis maxima to clean numbers", () => {
     expect([0, 7, 10, 11, 180, 260, 900].map(niceMax)).toEqual([10, 10, 10, 20, 200, 500, 1000]);
     expect(compact(1284)).toMatch(/^1[.,]3\s?k/i);
+  });
+});
+
+describe("median", () => {
+  it("takes the middle value whatever the order", () => {
+    expect(median([])).toBeNull();
+    expect(median([30, 1, 2])).toBe(2);
+    expect(median([10, 1, 2, 4])).toBe(3);
+  });
+});
+
+describe("durationLabel", () => {
+  it("picks a readable unit", () => {
+    const minute = 60_000;
+    expect(durationLabel(0)).toBe("1 min");
+    expect(durationLabel(59 * minute)).toBe("59 min");
+    expect(durationLabel(60 * minute)).toBe("1 h");
+    expect(durationLabel(47 * 60 * minute)).toBe("47 h");
+    expect(durationLabel(72 * 60 * minute)).toBe("3 días");
   });
 });

@@ -46,7 +46,8 @@ export default function ColumnChart<K extends string>({
   const [active, setActive] = useState<number | null>(null);
   const totals = columns.map((c) => series.reduce((n, s) => n + c.values[s.key], 0));
   const max = niceMax(Math.max(...totals, 0));
-  const ticks = [max, max / 2, 0];
+  // Values are whole numbers: no "2.5 tareas" gridline.
+  const ticks = Number.isInteger(max / 2) ? [max, max / 2, 0] : [max, 0];
   const stacked = series.length > 1;
   const peak = totals.indexOf(Math.max(...totals));
 
@@ -66,8 +67,8 @@ export default function ColumnChart<K extends string>({
       <div className="flex gap-2">
         {/* Y axis */}
         <div className="relative w-8 shrink-0 text-right text-[11px] text-slate-500 tabular-nums" style={{ height }} aria-hidden>
-          {ticks.map((tick, i) => (
-            <span key={tick} className="absolute right-0 -translate-y-1/2" style={{ top: `${(i / 2) * 100}%` }}>
+          {ticks.map((tick) => (
+            <span key={tick} className="absolute right-0 -translate-y-1/2" style={{ top: `${(1 - tick / max) * 100}%` }}>
               {compact(tick)}
             </span>
           ))}
@@ -75,11 +76,11 @@ export default function ColumnChart<K extends string>({
 
         <div className="min-w-0 flex-1">
           <div className="relative" style={{ height }} onPointerLeave={() => setActive(null)}>
-            {ticks.map((tick, i) => (
+            {ticks.map((tick) => (
               <div
                 key={tick}
                 className="absolute inset-x-0 h-px bg-slate-800"
-                style={{ top: `${(i / 2) * 100}%` }}
+                style={{ top: `${(1 - tick / max) * 100}%` }}
                 aria-hidden
               />
             ))}
