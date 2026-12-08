@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ACHIEVEMENTS, newlyUnlocked, type AchievementStats } from "@/lib/gamification/achievements";
+import { ACHIEVEMENTS, FINAL_ACHIEVEMENT_KEY, newlyUnlocked, type AchievementStats } from "@/lib/gamification/achievements";
 import {
   DAILY_CATALOG,
   DAILY_MISSIONS_PER_DAY,
@@ -69,6 +69,11 @@ describe("newlyUnlocked", () => {
     streak: 0,
     level: 1,
     completedAllDailyMissions: false,
+    dailyMissionCount: 0,
+    onTimeCount: 0,
+    difficultyCount: 0,
+    bestDayCount: 0,
+    teamCompletedCount: 0,
   };
 
   it("unlocks nothing for a new user", () => {
@@ -86,6 +91,17 @@ describe("newlyUnlocked", () => {
 
   it("unlocks the daily sweep", () => {
     expect(newlyUnlocked({ ...base, completedAllDailyMissions: true }, new Set())).toEqual(["daily-sweep"]);
+  });
+
+  it("unlocks the final achievement only together with, or after, all the others", () => {
+    const others = ACHIEVEMENTS.map((a) => a.key).filter((key) => key !== FINAL_ACHIEVEMENT_KEY);
+    expect(others).toHaveLength(19);
+    expect(ACHIEVEMENTS.at(-1)?.key).toBe(FINAL_ACHIEVEMENT_KEY);
+
+    const missingOne = new Set(others.filter((key) => key !== "team-1"));
+    expect(newlyUnlocked(base, missingOne)).toEqual([]);
+    expect(newlyUnlocked({ ...base, teamCompletedCount: 1 }, missingOne)).toEqual(["team-1", FINAL_ACHIEVEMENT_KEY]);
+    expect(newlyUnlocked(base, new Set(others))).toEqual([FINAL_ACHIEVEMENT_KEY]);
   });
 
   it("has unique keys", () => {

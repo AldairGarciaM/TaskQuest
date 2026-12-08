@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { createTask, setTaskCompleted } from "@/app/actions/tasks";
-import type { DailyMissionType } from "@/generated/prisma/enums";
+import type { DailyMissionType, Difficulty } from "@/generated/prisma/enums";
 import { getAchievements } from "@/lib/data/achievements";
 import { getDashboardData } from "@/lib/data/dashboard";
-import { dayKey } from "@/lib/dates";
+import { dayKey, dueDateFromInput } from "@/lib/dates";
 import { DAILY_CATALOG } from "@/lib/gamification/daily";
 import { prisma } from "@/lib/prisma";
 
-import { createSignedInUser } from "./helpers";
+import { createSignedInUser, createUser } from "./helpers";
 
 const today = () => dayKey(new Date());
 
@@ -129,5 +129,57 @@ describe("achievements", () => {
     expect(achievements.find((a) => a.key === "first-quest")).toMatchObject({ current: 1, target: 1 });
     expect(achievements.find((a) => a.key === "first-quest")?.unlockedAt).not.toBeNull();
     expect(achievements.find((a) => a.key === "quests-10")).toMatchObject({ current: 1, target: 10, unlockedAt: null });
+  });
+
+  it("counts on-time missions, difficulties, the best day, daily missions and team tasks, only mine", async () => {
+    const user = await createSignedInUser();
+    const other = await createUser();
+    const organization = await prisma.organization.create({ data: { name: "Equipo", slug: `equipo-${Date.now()}` } });
+    const at = (day: string) => new Date(`${day}T18:00:00.000Z`);
+    const mission = (userId: string, difficulty: Difficulty, day: string, due?: string) => ({
+      userId,
+      title: "Misión",
+      difficulty,
+      xpReward: 10,
+      status: "COMPLETED" as const,
+      completedAt: at(day),
+      dueDate: due ? dueDateFromInput(due) : null,
+    });
+    await prisma.task.createMany({
+      data: [
+        mission(user.id, "EASY", "2026-10-01", "2026-10-01"),
+        mission(user.id, "EASY", "2026-10-01", "2026-10-05"),
+        mission(user.id, "MEDIUM", "2026-10-01", "2026-09-30"),
+        mission(user.id, "HARD", "2026-10-02"),
+        mission(other.id, "EPIC", "2026-10-01", "2026-10-01"),
+      ],
+    });
+    await prisma.dailyMission.createMany({
+      data: [
+        { userId: user.id, day: "2026-10-01", type: "COMPLETE_HARD", target: 1, xpReward: 40, rewardedAt: at("2026-10-01") },
+        { userId: user.id, day: "2026-10-01", type: "COMPLETE_TASKS", target: 3, xpReward: 30 },
+      ],
+    });
+    await prisma.orgTask.create({
+      data: {
+        organizationId: organization.id,
+        title: "De equipo",
+        xpReward: 10,
+        status: "COMPLETED",
+        completedById: user.id,
+        completedAt: at("2026-10-01"),
+      },
+    });
+
+    const achievements = new Map((await getAchievements(user.id)).map((a) => [a.key, a]));
+    expect(achievements.get("on-time-10")).toMatchObject({ current: 2, target: 10 });
+    expect(achievements.get("all-difficulties")).toMatchObject({ current: 3, target: 4 });
+    expect(achievements.get("day-5")).toMatchObject({ current: 3, target: 5 });
+    expect(achievements.get("daily-25")).toMatchObject({ current: 1, target: 25 });
+    expect(achievements.get("team-25")).toMatchObject({ current: 1, target: 25 });
+    // Already earned before anyone checked: opening the page unlocks and stores them.
+    expect(achievements.get("team-1")?.unlockedAt).not.toBeNull();
+    expect(achievements.get("all-achievements")).toMatchObject({ current: 2, target: 19, unlockedAt: null });
+    expect(await prisma.userAchievement.count({ where: { userId: user.id } })).toBe(2);
   });
 });

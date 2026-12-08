@@ -4,7 +4,7 @@ import { currentStreak, dayKey, dueDateToInput } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import { levelFromXp } from "@/lib/xp";
 
-import { newlyUnlocked } from "./achievements";
+import { newlyUnlocked, type AchievementStats } from "./achievements";
 import { DAILY_CATALOG, dailyProgress, pickDailyTypes, type CompletionToday } from "./daily";
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -134,36 +134,69 @@ export async function getStreakDates(db: Db, userId: string): Promise<Date[]> {
   return [...tasks.map((t) => t.completedAt!), ...orgTasks.map((t) => t.submittedAt ?? t.completedAt!)];
 }
 
-/** Unlocks every achievement whose requirement is now met. Achievements are never taken back. */
-export async function unlockAchievements(db: Db, userId: string, level: number, now = new Date()) {
-  const day = dayKey(now);
-  const [unlocked, completedCount, epicCompletedCount, streakDates, todayMissions] = await Promise.all([
-    db.userAchievement.findMany({ where: { userId }, select: { key: true } }),
-    db.task.count({ where: { userId, status: "COMPLETED" } }),
-    db.task.count({ where: { userId, status: "COMPLETED", difficulty: "EPIC" } }),
+async function getAchievementStats(db: Db, userId: string, level: number, now: Date): Promise<AchievementStats> {
+  const [tasks, streakDates, missions, teamCompletedCount] = await Promise.all([
+    db.task.findMany({
+      where: { userId, status: "COMPLETED" },
+      select: { difficulty: true, dueDate: true, completedAt: true },
+    }),
     getStreakDates(db, userId),
-    db.dailyMission.findMany({ where: { userId, day }, select: { rewardedAt: true } }),
+    db.dailyMission.findMany({
+      where: { userId, OR: [{ day: dayKey(now) }, { rewardedAt: { not: null } }] },
+      select: { day: true, rewardedAt: true },
+    }),
+    db.orgTask.count({ where: { completedById: userId, status: "COMPLETED" } }),
   ]);
 
-  const keys = newlyUnlocked(
-    {
-      completedCount,
-      epicCompletedCount,
-      streak: currentStreak(streakDates, now),
-      level,
-      completedAllDailyMissions:
-        todayMissions.length > 0 && todayMissions.every((mission) => mission.rewardedAt !== null),
-    },
-    new Set(unlocked.map((a) => a.key)),
-  );
+  const today = missions.filter((mission) => mission.day === dayKey(now));
+  const perDay = new Map<string, number>();
+  let onTimeCount = 0;
+  for (const { completedAt, dueDate } of tasks) {
+    if (!completedAt) continue;
+    const day = dayKey(completedAt);
+    perDay.set(day, (perDay.get(day) ?? 0) + 1);
+    if (dueDate && day <= dueDateToInput(dueDate)) onTimeCount++;
+  }
 
-  if (keys.length > 0) {
+  return {
+    completedCount: tasks.length,
+    epicCompletedCount: tasks.filter((task) => task.difficulty === "EPIC").length,
+    streak: currentStreak(streakDates, now),
+    level,
+    completedAllDailyMissions: today.length > 0 && today.every((mission) => mission.rewardedAt !== null),
+    dailyMissionCount: missions.filter((mission) => mission.rewardedAt !== null).length,
+    onTimeCount,
+    difficultyCount: new Set(tasks.map((task) => task.difficulty)).size,
+    bestDayCount: Math.max(0, ...perDay.values()),
+    teamCompletedCount,
+  };
+}
+
+/**
+ * Unlocks every achievement whose requirement is now met and returns the user's standing.
+ * Achievements are never taken back.
+ */
+export async function syncAchievements(db: Db, userId: string, level: number, now = new Date()) {
+  const [rows, stats] = await Promise.all([
+    db.userAchievement.findMany({ where: { userId }, select: { key: true, unlockedAt: true } }),
+    getAchievementStats(db, userId, level, now),
+  ]);
+  const unlockedAt = new Map(rows.map((a) => [a.key, a.unlockedAt]));
+  const newKeys = newlyUnlocked(stats, new Set(unlockedAt.keys()));
+
+  if (newKeys.length > 0) {
     await db.userAchievement.createMany({
-      data: keys.map((key) => ({ userId, key, unlockedAt: now })),
+      data: newKeys.map((key) => ({ userId, key, unlockedAt: now })),
       skipDuplicates: true,
     });
+    for (const key of newKeys) unlockedAt.set(key, now);
   }
-  return keys;
+  return { stats, unlockedAt, newKeys };
+}
+
+/** Same, when only the newly unlocked keys matter. */
+export async function unlockAchievements(db: Db, userId: string, level: number, now = new Date()) {
+  return (await syncAchievements(db, userId, level, now)).newKeys;
 }
 
 /** Adds (or with a negative delta, takes back) XP, never below 0, and recomputes the level. */

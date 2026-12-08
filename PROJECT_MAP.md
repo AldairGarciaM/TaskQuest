@@ -106,7 +106,7 @@ src/lib/data/stats.ts       getStats(userId, rango, hoy): eventos de XP (misione
 src/lib/data/history.ts     getHistory(userId, {filter, before, limit=30}): misiones completadas, tareas de equipo que completé (aprobada por …), bonos diarios y logros, más reciente primero; cursor por instante sin partir empates; parseHistoryFilter, parseCursor
 src/lib/dates.ts            APP_TIME_ZONE, dayKey, startOfDayInZone (medianoche local → instante UTC), dueDate ↔ input, currentStreak
 src/lib/data/dashboard.ts   getPersonalTasks(userId) (usada por /misiones), getDashboardData(userId) + tipo TaskDTO (incluye dailyMissions y conteo de logros)
-src/lib/data/achievements.ts getAchievements(userId): logros con progreso para /logros
+src/lib/data/achievements.ts getAchievements(userId): logros con progreso para /logros; también desbloquea los que ya se cumplen (syncAchievements)
 src/lib/data/org-board.ts   getOrgBoard(orgId, members, mes): tareas (OrgTaskDTO) + ranking por XP ganada en la org en ese mes (completedAt en APP_TIME_ZONE); getMyOrgTasks(userId): pendientes mías o libres de mis orgs, agrupadas (máx. 100); getDashboardOrgTasks(userId, n): { active, completed (últimas n), completedTotal }, con organización y canReview
 src/lib/data/organizations.ts getMyOrganizations, getMyPendingInvitations(userId) (a mi correo, vigentes, de orgs donde no estoy), getSidebarOrganizations(userId) (atajos del menú: { id, name, slug, attention } = mis pendientes + revisiones que me pidieron siendo dueño/admin; lo carga el layout del dashboard), getOrganizationForMember(slug, userId) (incluye joinCode formateado solo para dueño/admin), findInvitationByToken
 src/lib/organizations/permissions.ts ROLE_LABELS, ASSIGNABLE_ROLES, MAX_OWNED_ORGANIZATIONS, canInvite/canRemoveMember/canChangeRole/canLeave/... (puro)
@@ -240,7 +240,7 @@ Enums: `NotificationType` ORG_TASK_APPROVED/ORG_TASK_CHANGES_REQUESTED/ORG_TASK_
 Reglas de XP: Fácil 10 · Media 25 · Difícil 50 · Épica 100. XP acumulada para nivel n = 50·n·(n−1) → 0, 100, 300, 600, 1000…
 Títulos: Novato (1–2), Aprendiz (3–4), Aventurero (5–9), Veterano (10–14), Héroe (15–19), Leyenda (20+).
 Misiones diarias (3 de 4 por día): Ritmo constante (3 misiones, +30) · Reto mayor (1 Difícil/Épica, +40) · Puntualidad (2 a tiempo, +30) · Versatilidad (2 dificultades, +25).
-Logros (10): first-quest, quests-10/50/100, first-epic, streak-3/7, level-5/10, daily-sweep. Sin XP; nunca se retiran.
+Logros (20): first-quest, quests-10/50/100, first-epic, epic-10, streak-3/7/30, level-5/10/20, daily-sweep, daily-25, on-time-10, all-difficulties, day-5, team-1/25 y all-achievements (el 20: tener los otros 19). Sin XP; nunca se retiran. Salvo racha, nivel y team-*, cuentan solo misiones personales.
 `dueDate` es fecha de calendario guardada a las 00:00 UTC (columna `timestamp` sin zona; se formatea con timeZone UTC).
 - 2026-10-29: Rate limiting en PostgreSQL (tabla RateLimit) y no en memoria: sobrevive reinicios y funciona con varias instancias sin Redis. Ventana fija con un solo `INSERT … ON CONFLICT` (sin carreras). El bloqueo por cuenta aplica también a cuentas inexistentes (no revela cuáles existen) y comparte clave entre correo y usuario. Sin IP en las cabeceras no se aplica el límite por IP (para no meter a todos en el mismo cubo).
 - 2026-10-29: Recuperar contraseña solo por correo (no por usuario) y con la misma respuesta exista o no la cuenta. Sin SMTP el enlace va a la consola del servidor, NUNCA a la UI (cualquiera podría restablecer cuentas ajenas). Enlace de 60 min y un solo uso.
@@ -318,6 +318,7 @@ Plantilla en `.env.example` (copiar a `.env`):
 - 2026-10-28: Estadísticas sin librería de gráficas (HTML + Tailwind) para no sumar dependencias. Colores de series validados con el checker de dataviz sobre slate-900: personal #8b5cf6, bonos #d97706, equipo #0284c7 (en ese orden de apilado). La XP cuenta lo que sigue cobrado hoy (descompletar resta). Racha = misma regla que el dashboard (`getStreakDates`). "A tiempo" = completada el día límite o antes (APP_TIME_ZONE).
 - 2026-10-28: Historial derivado de las tablas existentes (sin tabla de eventos): muestra solo lo que sigue en pie, igual que la XP; descompletar o reabrir lo quita. Paginación por cursor de instante (`antes`), extendiendo la página cuando hay empates (misión + bono comparten `now`).
 - 2026-12-08: Las tareas de equipo cuentan para la racha (dashboard, estadísticas y logros de racha) y no para misiones diarias. Cuentan ya aprobadas, en el día en que se entregaron (`submittedAt`, o `completedAt` si no hubo revisión), para que una revisión lenta no cueste el día. Reabrir o eliminar la tarea quita ese día de la racha; los logros ya ganados se conservan.
+- 2026-12-08: 20 logros. Para agregar uno: entrada en CHALLENGES (`gamification/achievements.ts`), su dato en `getAchievementStats` y el icono en AchievementIcon; el logro final se ajusta solo y quien ya lo tiene lo conserva. Abrir /logros otorga los ya cumplidos, así los logros nuevos son retroactivos.
 
 ## Pendientes / deuda técnica
 En curso — organizaciones (idea del usuario 2026-10-26)
@@ -381,6 +382,7 @@ Prioridad 4 — estabilidad
 - [ ] Tests e2e de navegador (Playwright) para el flujo de UI.
 
 ## Historial
+- 2026-12-08: Rama `feat/more-achievements` (sobre `feat/team-tasks-streak`): 10 logros nuevos (20 en total), el último es obtener todos los demás. 311 pruebas pasan, build OK.
 - 2026-12-08: Rama `feat/team-tasks-streak` (sobre `feat/realtime-notifications`): las tareas de equipo cuentan para la racha, no para misiones diarias. 309 pruebas pasan, build OK (requiere Node 20: `nvm use 20.19.3`).
 - 2026-11-03: Rama `feat/realtime-notifications` (sobre `main`): campana en tiempo real (SSE), avisos de asignación e invitación, aceptar/rechazar invitaciones en /organizaciones, migración `notification_assigned_invited`. 307 pruebas pasan, build OK.
 - 2026-11-03: `feat/org-transfer-ownership` (fast-forward) y `feat/calendar-touch-drag` (merge commit, ambas salían de `main`) fusionadas a `main` con permiso del usuario, que las probó (incluido el arrastre en dispositivo táctil).

@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 
 import AchievementIcon from "@/components/gamification/AchievementIcon";
 import { getAchievements } from "@/lib/data/achievements";
+import { FINAL_ACHIEVEMENT_KEY } from "@/lib/gamification/achievements";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -17,7 +18,10 @@ export default async function AchievementsPage() {
   const achievements = await getAchievements(user.id);
   const unlocked = achievements.filter((a) => a.unlockedAt);
   // Unlocked first (most recent on top), then locked by closeness to completion.
+  // The final achievement closes the list until it is earned, then leads it.
   const sorted = [...achievements].sort((a, b) => {
+    if (a.key === FINAL_ACHIEVEMENT_KEY) return a.unlockedAt ? -1 : 1;
+    if (b.key === FINAL_ACHIEVEMENT_KEY) return b.unlockedAt ? 1 : -1;
     if (a.unlockedAt && b.unlockedAt) return b.unlockedAt.localeCompare(a.unlockedAt);
     if (a.unlockedAt) return -1;
     if (b.unlockedAt) return 1;
@@ -29,7 +33,7 @@ export default async function AchievementsPage() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-3xl font-bold">Logros</h1>
-          <p className="text-slate-400">Se desbloquean al completar misiones. Una vez ganados, son tuyos.</p>
+          <p className="text-slate-400">Se desbloquean al completar misiones y tareas de equipo. Una vez ganados, son tuyos.</p>
         </div>
         <p className="text-sm text-slate-400">
           <span className="text-2xl font-bold text-yellow-300 tabular-nums">{unlocked.length}</span>
