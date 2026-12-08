@@ -26,6 +26,7 @@ Tests: Vitest 3 (Vitest 5 exige Node 22; aquí se usa Node 20.19).
 | `pnpm test` | Todas las pruebas (unit + integration) |
 | `pnpm test:unit` / `pnpm test:integration` | Solo un proyecto de Vitest |
 | `pnpm test:watch` | Vitest en modo watch |
+| `pnpm test:e2e` | Playwright (Chromium): hace build, arranca en el puerto 3100 y usa la BD `<db>_e2e_test`, que se vacía en cada corrida. Primera vez: `pnpm exec playwright install chromium`. Reporte: `pnpm exec playwright show-report` |
 
 Si `pnpm dev` se queda en "Compiling …" sin terminar (pasa tras mover/crear rutas o migraciones con el servidor encendido): detener el servidor, borrar `.next/dev` (caché persistente de Turbopack) y volver a arrancar. En esta máquina la primera compilación de una ruta tarda ~1,5 min.
 
@@ -132,6 +133,9 @@ prisma/seed.ts              VACÍO
 prisma.config.ts            config Prisma 7 (schema, migrations, datasource url)
 .env.example                variables requeridas (sin valores reales)
 vitest.config.mts           proyectos "unit" e "integration" (integration en un solo fork)
+playwright.config.ts        proyectos "desktop" y "mobile" (Pixel 7; pruebas con tag @mobile)
+tests/prepare-db.ts         crea una BD de prueba y aplica migraciones (integration y e2e)
+tests/e2e/                  auth, missions, team (dos personas a la vez, avisos en vivo), calendar, mobile (menú y sin desborde horizontal); helpers.ts crea usuarios por SQL, env.ts define puerto y BD
 tests/unit/                 xp, dates, validations, safe-redirect, gamification, organizations (lógica pura)
 tests/integration/          Server Actions y login contra la BD `<db>_test`
   global-setup.ts           crea la BD de prueba y aplica `prisma migrate deploy`
@@ -389,9 +393,10 @@ Prioridad 3 — UX
 
 Prioridad 4 — estabilidad
 - [x] Tests unitarios y de integración en el repo (Vitest).
-- [ ] Tests e2e de navegador (Playwright) para el flujo de UI.
+- [x] Tests e2e de navegador (Playwright) para el flujo de UI.
 
 ## Historial
+- 2026-12-08: Rama `test/e2e` (sobre `main`): 7 pruebas de navegador con Playwright. 7 e2e + 317 de Vitest pasan, build OK.
 - 2026-12-08: `feat/org-stats` (con las ramas apiladas) y `chore/visual-debt` fusionadas a `main` a petición del usuario.
 - 2026-12-08: Rama `feat/org-stats` (sobre `feat/level-history-calendar-view`): estadísticas de equipo para dueño/admin. 317 pruebas pasan, build OK.
 - 2026-12-08: Rama `feat/level-history-calendar-view` (sobre `feat/more-achievements`): subidas de nivel en el historial (migración `level_up`) y el calendario recuerda la última vista. 313 pruebas pasan, build OK.
