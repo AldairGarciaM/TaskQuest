@@ -17,6 +17,7 @@ import { leaveOrganization, removeMember } from "@/app/actions/organizations";
 import type { OrgRole } from "@/generated/prisma/enums";
 import { parseMonthParam } from "@/lib/calendar";
 import { getCalendarMonth } from "@/lib/data/calendar";
+import { getDashboardData } from "@/lib/data/dashboard";
 import { getOrgBoard } from "@/lib/data/org-board";
 import { getOrganizationForMember } from "@/lib/data/organizations";
 import { prisma } from "@/lib/prisma";
@@ -184,6 +185,42 @@ describe("review flow", () => {
     const unlocked = await prisma.userAchievement.findMany({ where: { userId: member.id }, select: { key: true } });
     expect(unlocked.map((a) => a.key)).toContain("level-5");
     expect(await prisma.userAchievement.count({ where: { userId: owner.id } })).toBe(0);
+  });
+
+  it("counts approved work toward the streak on the day it was submitted, but not toward daily missions", async () => {
+    const { owner, member, organization } = await setup();
+    const task = await newTask(organization.id, { assigneeId: member.id });
+    const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const streak = async () => (await getDashboardData(member.id)).streak;
+    // Missions today and two days ago: yesterday's team task is what joins them.
+    await prisma.task.createMany({
+      data: [0, 2].map((days) => ({
+        userId: member.id, title: "Misión", difficulty: "EASY" as const, xpReward: 10, status: "COMPLETED" as const, completedAt: daysAgo(days),
+      })),
+    });
+
+    signInAs(member);
+    await submitOrgTask(task.id);
+    await prisma.orgTask.update({ where: { id: task.id }, data: { submittedAt: daysAgo(1) } });
+    expect(await streak()).toBe(1);
+    const before = (await getDashboardData(member.id)).dailyMissions;
+
+    signInAs(owner);
+    expect((await approveOrgTask(task.id)).ok).toBe(true);
+    expect(await streak()).toBe(3);
+    expect((await getDashboardData(owner.id)).streak).toBe(0);
+    expect((await getDashboardData(member.id)).dailyMissions).toEqual(before);
+    expect(await prisma.userAchievement.count({ where: { userId: member.id, key: "streak-3" } })).toBe(1);
+
+    expect((await reopenOrgTask(task.id)).ok).toBe(true);
+    expect(await streak()).toBe(1);
+  });
+
+  it("starts the streak of a manager who completes their own team task", async () => {
+    const { owner, organization } = await setup();
+    const task = await newTask(organization.id, { assigneeId: owner.id });
+    expect(await submitOrgTask(task.id)).toMatchObject({ ok: true, status: "COMPLETED" });
+    expect((await getDashboardData(owner.id)).streak).toBe(1);
   });
 
   it("doesn't pay twice when two reviewers approve at the same time", async () => {

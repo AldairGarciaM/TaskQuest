@@ -1,7 +1,7 @@
 import type { Difficulty, TaskStatus } from "@/generated/prisma/enums";
 import { currentStreak, dueDateToInput } from "@/lib/dates";
 import { ACHIEVEMENTS } from "@/lib/gamification/achievements";
-import { getDailyMissions } from "@/lib/gamification/server";
+import { getDailyMissions, getStreakDates } from "@/lib/gamification/server";
 import { prisma } from "@/lib/prisma";
 
 /** Serializable task shape passed from Server Components to the client. */
@@ -42,26 +42,24 @@ export async function getPersonalTasks(userId: string): Promise<TaskDTO[]> {
 }
 
 export async function getDashboardData(userId: string) {
-  const [user, tasks, completedDates, dailyMissions, achievementsCount] = await Promise.all([
+  const [user, tasks, streakDates, dailyMissions, achievementsCount] = await Promise.all([
     prisma.user.findUniqueOrThrow({
       where: { id: userId },
       select: { xp: true },
     }),
     getPersonalTasks(userId),
-    prisma.task.findMany({
-      where: { userId, status: "COMPLETED", completedAt: { not: null } },
-      select: { completedAt: true },
-    }),
+    getStreakDates(prisma, userId),
     getDailyMissions(prisma, userId),
     prisma.userAchievement.count({ where: { userId } }),
   ]);
 
+  const completedCount = tasks.filter((t) => t.status === "COMPLETED").length;
   return {
     xp: user.xp,
     tasks,
-    completedCount: completedDates.length,
-    pendingCount: tasks.length - completedDates.length,
-    streak: currentStreak(completedDates.map((t) => t.completedAt!)),
+    completedCount,
+    pendingCount: tasks.length - completedCount,
+    streak: currentStreak(streakDates),
     dailyMissions,
     achievements: { unlocked: achievementsCount, total: ACHIEVEMENTS.length },
   };

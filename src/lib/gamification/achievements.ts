@@ -57,14 +57,14 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
   {
     key: "streak-3",
     title: "En racha",
-    description: "Completa misiones 3 días seguidos",
+    description: "Completa misiones o tareas de equipo 3 días seguidos",
     icon: "Flame",
     progress: (s) => count(s.streak, 3),
   },
   {
     key: "streak-7",
     title: "Semana perfecta",
-    description: "Completa misiones 7 días seguidos",
+    description: "Completa misiones o tareas de equipo 7 días seguidos",
     icon: "CalendarCheck",
     progress: (s) => count(s.streak, 7),
   },

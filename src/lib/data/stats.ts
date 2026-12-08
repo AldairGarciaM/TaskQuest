@@ -1,5 +1,6 @@
 import { addDays } from "@/lib/calendar";
 import { currentStreak, dayKey, dueDateToInput } from "@/lib/dates";
+import { getStreakDates } from "@/lib/gamification/server";
 import { prisma } from "@/lib/prisma";
 import { longestStreak, summarize, type StatRange, type StatsSummary, type XpEvent } from "@/lib/stats";
 
@@ -21,7 +22,7 @@ export async function getStats(userId: string, range: StatRange, today: string):
   const since = new Date(`${addDays(today, -(range * 2))}T00:00:00.000Z`);
   const firstDay = addDays(today, -(range * 2 - 1));
 
-  const [user, tasks, orgTasks, missions, allCompleted] = await Promise.all([
+  const [user, tasks, orgTasks, missions, streakDates] = await Promise.all([
     prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { xp: true, level: true } }),
     prisma.task.findMany({
       where: { userId, status: "COMPLETED", completedAt: { gte: since } },
@@ -35,10 +36,7 @@ export async function getStats(userId: string, range: StatRange, today: string):
       where: { userId, rewardedAt: { not: null }, day: { gte: firstDay } },
       select: { day: true, xpReward: true },
     }),
-    prisma.task.findMany({
-      where: { userId, status: "COMPLETED", completedAt: { not: null } },
-      select: { completedAt: true },
-    }),
+    getStreakDates(prisma, userId),
   ]);
 
   const events: XpEvent[] = [
@@ -59,12 +57,10 @@ export async function getStats(userId: string, range: StatRange, today: string):
     ...missions.map((m) => ({ day: m.day, xp: m.xpReward, source: "bonus" as const })),
   ];
 
-  const completedAt = allCompleted.map((t) => t.completedAt!);
   return {
     ...summarize(events, range, today),
-    // Streaks follow the dashboard's rule: personal missions only.
-    currentStreak: currentStreak(completedAt),
-    bestStreak: longestStreak(completedAt.map(dayKey)),
+    currentStreak: currentStreak(streakDates),
+    bestStreak: longestStreak(streakDates.map(dayKey)),
     totalXp: user.xp,
     level: user.level,
   };

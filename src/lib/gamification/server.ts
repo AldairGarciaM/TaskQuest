@@ -115,17 +115,33 @@ export async function syncDailyMissions(db: Db, userId: string, now = new Date()
   return result;
 }
 
-/** Unlocks every achievement whose requirement is now met. Achievements are never taken back. */
-export async function unlockAchievements(db: Db, userId: string, level: number, now = new Date()) {
-  const day = dayKey(now);
-  const [unlocked, completedCount, epicCompletedCount, completedDates, todayMissions] = await Promise.all([
-    db.userAchievement.findMany({ where: { userId }, select: { key: true } }),
-    db.task.count({ where: { userId, status: "COMPLETED" } }),
-    db.task.count({ where: { userId, status: "COMPLETED", difficulty: "EPIC" } }),
+/**
+ * When the user did each thing that keeps their streak alive: personal missions and team tasks.
+ * A reviewed team task counts once approved, on the day it was submitted, so a slow review
+ * doesn't cost the member that day. Team tasks don't count toward daily missions.
+ */
+export async function getStreakDates(db: Db, userId: string): Promise<Date[]> {
+  const [tasks, orgTasks] = await Promise.all([
     db.task.findMany({
       where: { userId, status: "COMPLETED", completedAt: { not: null } },
       select: { completedAt: true },
     }),
+    db.orgTask.findMany({
+      where: { completedById: userId, status: "COMPLETED", completedAt: { not: null } },
+      select: { submittedAt: true, completedAt: true },
+    }),
+  ]);
+  return [...tasks.map((t) => t.completedAt!), ...orgTasks.map((t) => t.submittedAt ?? t.completedAt!)];
+}
+
+/** Unlocks every achievement whose requirement is now met. Achievements are never taken back. */
+export async function unlockAchievements(db: Db, userId: string, level: number, now = new Date()) {
+  const day = dayKey(now);
+  const [unlocked, completedCount, epicCompletedCount, streakDates, todayMissions] = await Promise.all([
+    db.userAchievement.findMany({ where: { userId }, select: { key: true } }),
+    db.task.count({ where: { userId, status: "COMPLETED" } }),
+    db.task.count({ where: { userId, status: "COMPLETED", difficulty: "EPIC" } }),
+    getStreakDates(db, userId),
     db.dailyMission.findMany({ where: { userId, day }, select: { rewardedAt: true } }),
   ]);
 
@@ -133,7 +149,7 @@ export async function unlockAchievements(db: Db, userId: string, level: number, 
     {
       completedCount,
       epicCompletedCount,
-      streak: currentStreak(completedDates.map((t) => t.completedAt!), now),
+      streak: currentStreak(streakDates, now),
       level,
       completedAllDailyMissions:
         todayMissions.length > 0 && todayMissions.every((mission) => mission.rewardedAt !== null),

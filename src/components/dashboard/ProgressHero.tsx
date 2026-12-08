@@ -126,7 +126,7 @@ export default function ProgressHero({
           label="Racha"
           value={streak}
           unit={streak === 1 ? "día" : "días"}
-          hint={streak > 0 ? "Días seguidos completando misiones" : "Completa una misión para empezarla"}
+          hint={streak > 0 ? "Días seguidos completando tareas" : "Completa una tarea para empezarla"}
           tone={streak > 0 ? "text-orange-400" : "text-slate-500"}
         />
         <Stat

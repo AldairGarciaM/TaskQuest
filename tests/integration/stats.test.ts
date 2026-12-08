@@ -60,7 +60,7 @@ describe("getStats", () => {
     });
     expect(stats.buckets.find((b) => b.from === "2026-10-27")?.xp).toEqual({ personal: 50, bonus: 40, team: 0 });
     expect(stats.buckets.find((b) => b.from === "2026-10-28")?.xp).toEqual({ personal: 0, bonus: 0, team: 25 });
-    // 26, 27 Oct in a row (the 22nd and the 18th stand alone); streaks count personal missions only.
-    expect(stats.bestStreak).toBe(2);
+    // 26, 27 (missions) and 28 Oct (team task) in a row; the 22nd and the 18th stand alone.
+    expect(stats.bestStreak).toBe(3);
   });
 });

@@ -143,7 +143,7 @@ tests/integration/          Server Actions y login contra la BD `<db>_test`
 | Componentes shadcn | `src/components/ui/` (config en `components.json`) |
 | Estilos por dificultad | `src/app/constants/taskDifficulty.tsx` |
 | Lógica de XP / nivel | `src/lib/xp.ts` (se aplica en `setTaskCompleted`) |
-| Racha / zona horaria | `src/lib/dates.ts` |
+| Racha / zona horaria | `src/lib/dates.ts`; qué cuenta para la racha: `getStreakDates` en `src/lib/gamification/server.ts` |
 | Datos del dashboard | `src/lib/data/dashboard.ts` |
 | Autenticación | `src/lib/auth.ts`, `src/lib/session.ts`, `src/proxy.ts`, `src/app/auth/` |
 | Usuario actual en servidor | `const user = await requireUser()` de `@/lib/session` |
@@ -295,7 +295,7 @@ Plantilla en `.env.example` (copiar a `.env`):
 - 2026-10-27: `/organizaciones/[slug]` de la que no eres miembro redirige a la lista (no revela si existe).
 
 - 2026-10-27: Tablero: OWNER y ADMIN crean/asignan/editan/reabren/eliminan tareas (el usuario pidió "el dueño"; se incluyó admin como delegado). Tarea con responsable = específica; sin responsable = cualquiera la toma.
-- 2026-10-27: Tareas de organización en modelo aparte (OrgTask): suman XP y nivel personal y desbloquean logros de nivel, pero NO cuentan para misiones diarias, racha ni logros de cantidad de tareas personales.
+- 2026-10-27: Tareas de organización en modelo aparte (OrgTask): suman XP y nivel personal y desbloquean logros de nivel, pero NO cuentan para misiones diarias ni logros de cantidad de tareas personales (para la racha sí, desde 2026-12-08).
 - 2026-10-27: Reabrir descuenta la XP pagada (igual que descompletar una personal). Quitar a alguien o que salga libera sus tareas pendientes.
 - 2026-10-27: Ranking = XP ganada en tareas de esa organización (histórico), solo miembros actuales.
 - 2026-11-03: Tiempo real con Server-Sent Events y revisión periódica en el servidor (firma barata cada 2,5 s por conexión), no con LISTEN/NOTIFY ni un servicio externo: no requiere conexiones persistentes a Postgres ni llaves, y funciona igual en local y en serverless (el stream dura 4 min y el navegador reconecta). Costo: 3 consultas indexadas por pestaña visible cada 2,5 s; suficiente para el tamaño del proyecto. Asignar notifica a quien recibe la tarea (no al asignarse uno mismo ni al editar sin cambiar responsable). Invitar notifica solo si el correo ya tiene cuenta; el aviso no contiene el enlace (el token sigue sin guardarse), lleva a la lista de invitaciones.
@@ -315,8 +315,9 @@ Plantilla en `.env.example` (copiar a `.env`):
 - 2026-10-28: Notificaciones guardadas en BD y creadas en la transacción de la revisión (no se pierden ni se duplican). Entrega por sondeo cada 30 s con la pestaña visible (sin WebSockets/SSE por ahora). Abrir la campana marca todo como leído. El último aviso mostrado como toast se recuerda en localStorage por usuario para no repetirlo al recargar.
 - 2026-10-28: Calendario por fecha límite (no por fecha de completado). El mes va en la URL (`?mes=`) para poder compartir/volver; el día seleccionado es estado del cliente. Muestra las tareas de equipo asignadas a mí, solo lectura (se gestionan en el tablero). Dueños y admins ven además todas las tareas con fecha de sus organizaciones (decisión del usuario 2026-10-28); los miembros solo las suyas. `TASK_MANAGER_ROLES` en permissions.ts. "Vencida" = pendiente con fecha pasada; las que están en revisión no cuentan. Las acciones de tareas y de equipo revalidan `/calendario`.
 - 2026-10-28: "Próximas fechas" en el dashboard usa la misma regla de visibilidad que el calendario (gerentes: todo el equipo; miembros: lo suyo). Solo lo que sigue abierto; las de equipo en revisión aparecen si vencen esta semana pero nunca como vencidas.
-- 2026-10-28: Estadísticas sin librería de gráficas (HTML + Tailwind) para no sumar dependencias. Colores de series validados con el checker de dataviz sobre slate-900: personal #8b5cf6, bonos #d97706, equipo #0284c7 (en ese orden de apilado). La XP cuenta lo que sigue cobrado hoy (descompletar resta). Racha = solo misiones personales (igual que el dashboard). "A tiempo" = completada el día límite o antes (APP_TIME_ZONE).
+- 2026-10-28: Estadísticas sin librería de gráficas (HTML + Tailwind) para no sumar dependencias. Colores de series validados con el checker de dataviz sobre slate-900: personal #8b5cf6, bonos #d97706, equipo #0284c7 (en ese orden de apilado). La XP cuenta lo que sigue cobrado hoy (descompletar resta). Racha = misma regla que el dashboard (`getStreakDates`). "A tiempo" = completada el día límite o antes (APP_TIME_ZONE).
 - 2026-10-28: Historial derivado de las tablas existentes (sin tabla de eventos): muestra solo lo que sigue en pie, igual que la XP; descompletar o reabrir lo quita. Paginación por cursor de instante (`antes`), extendiendo la página cuando hay empates (misión + bono comparten `now`).
+- 2026-12-08: Las tareas de equipo cuentan para la racha (dashboard, estadísticas y logros de racha) y no para misiones diarias. Cuentan ya aprobadas, en el día en que se entregaron (`submittedAt`, o `completedAt` si no hubo revisión), para que una revisión lenta no cueste el día. Reabrir o eliminar la tarea quita ese día de la racha; los logros ya ganados se conservan.
 
 ## Pendientes / deuda técnica
 En curso — organizaciones (idea del usuario 2026-10-26)
@@ -331,7 +332,7 @@ En curso — organizaciones (idea del usuario 2026-10-26)
 - [x] Avisar al dueño/admin cuando le envían una tarea a revisión (el que la asignó o el elegido).
 - [x] Notificaciones en tiempo real (SSE, respaldo por sondeo) y avisos de asignación e invitación (aceptar/rechazar desde Organizaciones).
 - [ ] Notificaciones: si hay muchos usuarios conectados, cambiar la revisión cada 2,5 s por LISTEN/NOTIFY de Postgres o un servicio de pub/sub.
-- [ ] Decidir si las tareas de organización cuentan para misiones diarias y racha.
+- [x] Las tareas de organización cuentan para la racha, no para misiones diarias (decisión del usuario).
 
 Prioridad 1 — entorno
 - [x] Build roto en `TaskCard.tsx` (import inexistente) y lógica de dificultad duplicada.
@@ -380,6 +381,7 @@ Prioridad 4 — estabilidad
 - [ ] Tests e2e de navegador (Playwright) para el flujo de UI.
 
 ## Historial
+- 2026-12-08: Rama `feat/team-tasks-streak` (sobre `feat/realtime-notifications`): las tareas de equipo cuentan para la racha, no para misiones diarias. 309 pruebas pasan, build OK (requiere Node 20: `nvm use 20.19.3`).
 - 2026-11-03: Rama `feat/realtime-notifications` (sobre `main`): campana en tiempo real (SSE), avisos de asignación e invitación, aceptar/rechazar invitaciones en /organizaciones, migración `notification_assigned_invited`. 307 pruebas pasan, build OK.
 - 2026-11-03: `feat/org-transfer-ownership` (fast-forward) y `feat/calendar-touch-drag` (merge commit, ambas salían de `main`) fusionadas a `main` con permiso del usuario, que las probó (incluido el arrastre en dispositivo táctil).
 - 2026-11-03: Rama `feat/calendar-touch-drag` (sobre `main`): arrastre táctil en el calendario (mes y semana) con pulsación larga, tarjeta flotante y auto-scroll. 288 pruebas pasan, build OK.
