@@ -54,6 +54,16 @@ describe("notificationText for ownership", () => {
   });
 });
 
+describe("notificationText for reopened tasks", () => {
+  it("says who reopened it and the XP taken back", () => {
+    expect(notificationText({ ...base, type: "ORG_TASK_REOPENED", xp: 50 })).toEqual({
+      title: "Reabrieron una tarea · −50 XP",
+      description: "Lucía reabrió “Revisar portada” y se descontaron los 50 XP que te dio.",
+    });
+    expect(notificationText({ ...base, type: "ORG_TASK_REOPENED" }).title).toBe("Reabrieron una tarea");
+  });
+});
+
 describe("notificationText for assignments and invitations", () => {
   it("tells the member who gave them the task", () => {
     expect(notificationText({ ...base, type: "ORG_TASK_ASSIGNED" })).toEqual({

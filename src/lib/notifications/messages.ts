@@ -51,6 +51,16 @@ export function notificationText(n: NotificationContent): { title: string; descr
     };
   }
 
+  if (n.type === "ORG_TASK_REOPENED") {
+    return {
+      title: n.xp > 0 ? `Reabrieron una tarea · −${n.xp} XP` : "Reabrieron una tarea",
+      description:
+        n.xp > 0
+          ? `${reviewer} reabrió “${n.taskTitle}” y se descontaron los ${n.xp} XP que te dio.`
+          : `${reviewer} reabrió “${n.taskTitle}”.`,
+    };
+  }
+
   if (n.type === "ORG_TASK_RESCHEDULED") {
     return {
       title: "Cambió la fecha de una tarea",

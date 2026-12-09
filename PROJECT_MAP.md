@@ -1,5 +1,5 @@
 # PROJECT_MAP — TaskQuest
-_Última actualización: 2026-11-03_
+_Última actualización: 2026-12-09_
 
 ## Qué es
 Gestor de tareas personal con gamificación (XP, niveles, misiones diarias, logros, rachas). Proyecto de portafolio.
@@ -42,7 +42,7 @@ src/app/(dashboard)/loading.tsx  skeleton del contenido
 src/app/(dashboard)/error.tsx    error boundary con Reintentar (unstable_retry)
 src/app/(dashboard)/calendario/page.tsx  /calendario?mes=YYYY-MM&dia=YYYY-MM-DD (dia solo abre su mes y lo selecciona): cabecera con mes anterior/siguiente/Hoy + CalendarView (key = mes)
 src/app/(dashboard)/estadisticas/page.tsx  /estadisticas?rango=7|30|90: XP del periodo vs anterior, completadas, % a tiempo, racha actual/mejor, XP por día/semana (apilada), por dificultad, por día de la semana
-src/app/(dashboard)/historial/page.tsx  /historial?filtro=all|missions|team|achievements&antes=ISO: actividad agrupada por día (Hoy/Ayer/…) con XP del día, "Ver más antiguas"
+src/app/(dashboard)/historial/page.tsx  /historial?filtro=all|missions|team|achievements&antes=ISO: actividad agrupada por día (Hoy/Ayer/…) con XP neta del día (+ verde / − rosa), "Ver más antiguas"
 src/app/(dashboard)/configuracion/page.tsx  /configuracion: editar datos de la cuenta + cambiar contraseña
 src/app/(dashboard)/logros/page.tsx  /logros: catálogo de logros con progreso y fecha de desbloqueo
 src/app/(dashboard)/organizaciones/page.tsx         /organizaciones: crear + lista de mis organizaciones
@@ -107,7 +107,7 @@ src/lib/data/calendar.ts    getCalendarMonth(userId, mes) → getCalendarRange(u
 src/lib/stats.ts            STAT_RANGES, parseRangeParam, summarize(eventos, rango, hoy) → buckets diarios (≤30) o semanales (90), longestStreak, percentChange (puro)
 src/lib/data/stats.ts       getStats(userId, rango, hoy): eventos de XP (misiones, tareas de equipo que completé, bonos diarios) del doble del rango + rachas
 src/lib/data/org-stats.ts     getOrgStats(orgId, miembros, rango, hoy): estado actual, periodo vs anterior, mediana de revisión, por persona y exmiembros; quien llama valida canManageTasks
-src/lib/data/history.ts     getHistory(userId, {filter, before, limit=30}): misiones completadas, tareas de equipo que completé (aprobada por …), bonos diarios y logros, más reciente primero; cursor por instante sin partir empates; parseHistoryFilter, parseCursor
+src/lib/data/history.ts     getHistory(userId, {filter, before, limit=30}): misiones completadas, tareas de equipo que completé (aprobada por …), tareas de equipo que me reabrieron (kind "reopened", filtro Equipo; xpLost, quién y cuándo la había completado), bonos diarios y logros, más reciente primero; historyXp(item) (negativa en reabiertas); cursor por instante sin partir empates; parseHistoryFilter, parseCursor
 src/lib/dates.ts            APP_TIME_ZONE, dayKey, startOfDayInZone (medianoche local → instante UTC), dueDate ↔ input, currentStreak
 src/lib/data/dashboard.ts   getPersonalTasks(userId) (usada por /misiones), getDashboardData(userId) + tipo TaskDTO (incluye dailyMissions y conteo de logros)
 src/lib/data/achievements.ts getAchievements(userId): logros con progreso para /logros; también desbloquea los que ya se cumplen (syncAchievements)
@@ -216,7 +216,7 @@ Menú lateral: Dashboard, Misiones, Logros, Organizaciones, Calendario, Estadís
 | `getTaskReviewers(taskId)` | idem | Miembros de la org de la tarea: dueños y admins (sin el que pregunta), dueño primero |
 | `approveOrgTask(id)` | idem | OWNER/ADMIN. IN_REVIEW → COMPLETED; paga xpReward una vez (update condicional) al responsable (completedById), reviewedById = quien aprueba, desbloquea logros del responsable y le crea una notificación (XP y nivel nuevo) en la misma transacción |
 | `rejectOrgTask(id, note?)` | idem | OWNER/ADMIN. IN_REVIEW → PENDING con el mismo responsable y `reviewNote` (≤300, opcional). Sin XP. Notifica al responsable con la nota |
-| `reopenOrgTask(id)` | idem | OWNER/ADMIN. Vuelve a pendiente con el mismo responsable, limpia revisión y descuenta awardedXp a quien la completó |
+| `reopenOrgTask(id)` | idem | OWNER/ADMIN. Vuelve a pendiente con el mismo responsable, limpia revisión y descuenta awardedXp a quien la completó; guarda un OrgTaskReopening para su historial y, si no la reabrió él mismo, le notifica ORG_TASK_REOPENED |
 | `fetchNotifications()` / `markNotificationsRead()` | `src/app/actions/notifications.ts` | Feed del usuario de la sesión / marca todas como leídas (solo las suyas) |
 | `acceptInvitation(token)` | `src/app/actions/invitations.ts` | Requiere sesión; el correo de la BD debe ser el invitado. Marca usada con update condicional (un solo uso aunque haya peticiones en paralelo) |
 | `acceptMyInvitation(id)` / `declineMyInvitation(id)` | idem | Desde /organizaciones, sin el enlace: solo invitaciones vigentes a mi correo (leído de la BD). Aceptar comparte la lógica de acceptInvitation; rechazar borra la invitación (su enlace deja de servir) |
@@ -236,6 +236,7 @@ Migraciones aplicadas: `20261026154201_init`, `20261026184433_daily_missions_ach
 | DailyMission | id, day ("YYYY-MM-DD" en APP_TIME_ZONE), type, target, xpReward, rewardedAt?, userId | Único (userId, day, type). El progreso NO se guarda: se calcula de las tareas completadas ese día |
 | UserAchievement | id, key, unlockedAt, userId | Único (userId, key). Definiciones en código |
 | LevelUp | id, level, reachedAt, userId | Único (userId, level). Lo escribe solo `addUserXp`; bajar de nivel borra sus filas |
+| OrgTaskReopening | id, taskTitle, difficulty, xp (descontada), completedAt (cuándo se había completado), reopenedAt, userId (quien la completó), reopenedById?, organizationId | Lo escribe `reopenOrgTask`; copia los datos de la tarea. Cascade con User y Organization; SetNull con quien reabrió. Índice (userId, reopenedAt). Migración `org_task_reopening` |
 
 | Organization | id, name, slug (unique), joinCode? (unique, sin guion; null = desactivado) | |
 | Membership | id, role (OrgRole), organizationId, userId | Único (organizationId, userId); un solo OWNER (el creador) |
@@ -244,7 +245,7 @@ Migraciones aplicadas: `20261026154201_init`, `20261026184433_daily_missions_ach
 | RateLimit | key (PK, p. ej. "login:account:<userId>"), count, resetAt (timestamptz) | Contadores de ventana fija; las vencidas se borran al azar (2 % de los hits). Las pruebas la truncan |
 | Invitation | id, email (minúsculas), role, tokenHash (unique, SHA-256), expiresAt, acceptedAt?, organizationId, invitedById? | Revocar = borrar; invitar de nuevo reemplaza la pendiente |
 
-Enums: `NotificationType` ORG_TASK_APPROVED/ORG_TASK_CHANGES_REQUESTED/ORG_TASK_RESCHEDULED/ORG_TASK_SUBMITTED/ORG_OWNERSHIP_TRANSFERRED/ORG_INVITATION_RECEIVED (taskTitle = nombre de la organización)/ORG_TASK_ASSIGNED · `OrgRole` OWNER/ADMIN/MEMBER (UI: Dueño/Admin/Miembro) · `Difficulty` EASY/MEDIUM/HARD/EPIC (UI: Fácil/Media/Difícil/Épica) · `TaskStatus` PENDING/COMPLETED · `DailyMissionType` COMPLETE_TASKS/COMPLETE_HARD/COMPLETE_ON_TIME/COMPLETE_VARIETY.
+Enums: `NotificationType` ORG_TASK_APPROVED/ORG_TASK_CHANGES_REQUESTED/ORG_TASK_RESCHEDULED/ORG_TASK_SUBMITTED/ORG_OWNERSHIP_TRANSFERRED/ORG_INVITATION_RECEIVED (taskTitle = nombre de la organización)/ORG_TASK_ASSIGNED/ORG_TASK_REOPENED (xp = la descontada) · `OrgRole` OWNER/ADMIN/MEMBER (UI: Dueño/Admin/Miembro) · `Difficulty` EASY/MEDIUM/HARD/EPIC (UI: Fácil/Media/Difícil/Épica) · `TaskStatus` PENDING/COMPLETED · `DailyMissionType` COMPLETE_TASKS/COMPLETE_HARD/COMPLETE_ON_TIME/COMPLETE_VARIETY.
 
 Reglas de XP: Fácil 10 · Media 25 · Difícil 50 · Épica 100. XP acumulada para nivel n = 50·n·(n−1) → 0, 100, 300, 600, 1000…
 Títulos: Novato (1–2), Aprendiz (3–4), Aventurero (5–9), Veterano (10–14), Héroe (15–19), Leyenda (20+).
@@ -371,7 +372,7 @@ Prioridad 2 — funcionalidad
 - [x] Estadísticas personales.
 - [x] Historial de actividad.
 - [x] Historial: subidas de nivel (en Todo y Logros).
-- [ ] Historial: tareas reabiertas (hoy no se registran como eventos).
+- [x] Historial: tareas de equipo reabiertas por un dueño/admin (con XP descontada y aviso en la campana). Las misiones personales que uno mismo desmarca siguen saliendo del historial sin evento (es deshacer).
 - [x] Estadísticas de equipo para dueños/admins.
 - [x] Calendario: arrastrar misiones personales para cambiar la fecha.
 - [x] Unirse a una organización con código (además de la invitación por correo).
@@ -396,6 +397,7 @@ Prioridad 4 — estabilidad
 - [x] Tests e2e de navegador (Playwright) para el flujo de UI.
 
 ## Historial
+- 2026-12-09: Rama `feat/history-reopened` (sobre `test/e2e`): el historial registra las tareas de equipo reabiertas (migración `org_task_reopening`) y la campana avisa a quien la completó. 320 pruebas pasan, build OK.
 - 2026-12-08: Rama `test/e2e` (sobre `main`): 7 pruebas de navegador con Playwright. 7 e2e + 317 de Vitest pasan, build OK.
 - 2026-12-08: `feat/org-stats` (con las ramas apiladas) y `chore/visual-debt` fusionadas a `main` a petición del usuario.
 - 2026-12-08: Rama `feat/org-stats` (sobre `feat/level-history-calendar-view`): estadísticas de equipo para dueño/admin. 317 pruebas pasan, build OK.

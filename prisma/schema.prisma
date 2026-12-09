@@ -69,6 +69,8 @@ model User {
   assignedByMe      OrgTask[]      @relation("OrgTaskAssigner")
   reviewRequests    OrgTask[]      @relation("OrgTaskRequestedReviewer")
   notifications     Notification[]
+  reopenedOrgTasks  OrgTaskReopening[] @relation("OrgTaskReopeningUser")
+  orgTasksIReopened OrgTaskReopening[] @relation("OrgTaskReopeningActor")
 }
 
 model Task {
@@ -146,6 +148,7 @@ model Organization {
   invitations   Invitation[]
   tasks         OrgTask[]
   notifications Notification[]
+  reopenings    OrgTaskReopening[]
 }
 
 /// Exactly one OWNER per organization (the creator).
@@ -235,6 +238,29 @@ enum NotificationType {
   ORG_OWNERSHIP_TRANSFERRED
   ORG_TASK_ASSIGNED
   ORG_INVITATION_RECEIVED
+  ORG_TASK_REOPENED
+}
+
+/// A manager reopened a team task this user had completed and took back its XP (shown in their history).
+/// Task details are copied so the entry still reads right after the task is edited, completed again or deleted.
+model OrgTaskReopening {
+  id          String     @id @default(cuid())
+  taskTitle   String
+  difficulty  Difficulty
+  /// XP taken back: what the completion had paid.
+  xp          Int
+  /// When the task had been completed.
+  completedAt DateTime
+  reopenedAt  DateTime   @default(now())
+
+  userId         String
+  user           User         @relation("OrgTaskReopeningUser", fields: [userId], references: [id], onDelete: Cascade)
+  reopenedById   String?
+  reopenedBy     User?        @relation("OrgTaskReopeningActor", fields: [reopenedById], references: [id], onDelete: SetNull)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([userId, reopenedAt])
 }
 
 /// Something that happened to the user's work while they weren't looking (e.g. a manager reviewed it).

@@ -31,6 +31,19 @@ export type HistoryItem =
       /** Who approved it; null when I completed my own task as owner/admin (or the reviewer left). */
       approvedBy: string | null;
     })
+  | (Base & {
+      kind: "reopened";
+      title: string;
+      difficulty: Difficulty;
+      /** XP taken back (positive). */
+      xpLost: number;
+      organization: { name: string; slug: string };
+      /** ISO instant it had been completed. */
+      completedAt: string;
+      /** Full name of the manager who reopened it; null if they deleted their account. */
+      reopenedBy: string | null;
+      reopenedByMe: boolean;
+    })
   | (Base & { kind: "bonus"; mission: DailyMissionType; xp: number })
   | (Base & { kind: "level"; level: number })
   | (Base & { kind: "achievement"; key: string });
@@ -56,10 +69,17 @@ function onTime(completedAt: Date, dueDate: Date | null): boolean | null {
   return dueDate ? dayKey(completedAt) <= dueDateToInput(dueDate) : null;
 }
 
+/** XP an item gave (negative when a manager took it back by reopening the task). */
+export function historyXp(item: HistoryItem): number {
+  if (item.kind === "reopened") return -item.xpLost;
+  return "xp" in item ? item.xp : 0;
+}
+
 /**
  * What the user has achieved, newest first: completed missions, team tasks they completed,
  * daily mission bonuses, levels reached and unlocked achievements. Only what still stands (an un-completed task
- * or a bonus taken back leaves the history, just like its XP).
+ * or a bonus taken back leaves the history, just like its XP), except team tasks a manager reopened:
+ * their completion leaves and a "reopened" entry records the XP taken back.
  */
 export async function getHistory(
   userId: string,
@@ -69,7 +89,7 @@ export async function getHistory(
   const lt = before ?? undefined;
   const wants = (...filters: HistoryFilter[]) => filter === "all" || filters.includes(filter);
 
-  const [tasks, orgTasks, missions, levelUps, achievements] = await Promise.all([
+  const [tasks, orgTasks, reopenings, missions, levelUps, achievements] = await Promise.all([
     wants("missions")
       ? prisma.task.findMany({
           where: { userId, status: "COMPLETED", completedAt: { not: null, lt } },
@@ -91,6 +111,24 @@ export async function getHistory(
             completedAt: true,
             reviewedById: true,
             reviewedBy: { select: { firstName: true, lastName: true } },
+            organization: { select: { name: true, slug: true } },
+          },
+        })
+      : [],
+    wants("team")
+      ? prisma.orgTaskReopening.findMany({
+          where: { userId, reopenedAt: { lt } },
+          orderBy: { reopenedAt: "desc" },
+          take,
+          select: {
+            id: true,
+            taskTitle: true,
+            difficulty: true,
+            xp: true,
+            completedAt: true,
+            reopenedAt: true,
+            reopenedById: true,
+            reopenedBy: { select: { firstName: true, lastName: true } },
             organization: { select: { name: true, slug: true } },
           },
         })
@@ -141,6 +179,18 @@ export async function getHistory(
       organization: t.organization,
       approvedBy:
         t.reviewedBy && t.reviewedById !== userId ? `${t.reviewedBy.firstName} ${t.reviewedBy.lastName}` : null,
+    })),
+    ...reopenings.map((r) => ({
+      kind: "reopened" as const,
+      id: r.id,
+      at: r.reopenedAt.toISOString(),
+      title: r.taskTitle,
+      difficulty: r.difficulty,
+      xpLost: r.xp,
+      organization: r.organization,
+      completedAt: r.completedAt.toISOString(),
+      reopenedBy: r.reopenedBy && `${r.reopenedBy.firstName} ${r.reopenedBy.lastName}`,
+      reopenedByMe: r.reopenedById === userId,
     })),
     ...missions.map((m) => ({
       kind: "bonus" as const,

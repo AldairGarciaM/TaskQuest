@@ -486,7 +486,10 @@ export async function rejectOrgTask(taskId: unknown, note?: unknown): Promise<Re
   return { ok: true };
 }
 
-/** Managers send a completed task back to its assignee and take back the XP it paid. */
+/**
+ * Managers send a completed task back to its assignee and take back the XP it paid.
+ * The completer keeps a record of it in their history and, unless they reopened it themselves, gets a notice.
+ */
 export async function reopenOrgTask(taskId: unknown): Promise<Result> {
   const user = await requireUser();
   const found = await taskForMember(taskId, user.id);
@@ -497,7 +500,15 @@ export async function reopenOrgTask(taskId: unknown): Promise<Result> {
     const reopened = await prisma.$transaction(async (tx) => {
       const task = await tx.orgTask.findUniqueOrThrow({
         where: { id: found.task.id },
-        select: { status: true, completedById: true, awardedXp: true },
+        select: {
+          status: true,
+          title: true,
+          difficulty: true,
+          organizationId: true,
+          completedAt: true,
+          completedById: true,
+          awardedXp: true,
+        },
       });
       if (task.status !== "COMPLETED") return false;
 
@@ -515,8 +526,30 @@ export async function reopenOrgTask(taskId: unknown): Promise<Result> {
       });
       if (count === 0) return false;
 
-      // The completer may have deleted their account (SetNull); then there's no XP to take back.
-      if (task.completedById && task.awardedXp > 0) await addUserXp(tx, task.completedById, -task.awardedXp);
+      // The completer may have deleted their account (SetNull); then there's no XP to take back nor anyone to tell.
+      if (!task.completedById) return true;
+      if (task.awardedXp > 0) await addUserXp(tx, task.completedById, -task.awardedXp);
+      await tx.orgTaskReopening.create({
+        data: {
+          userId: task.completedById,
+          reopenedById: user.id,
+          organizationId: task.organizationId,
+          taskTitle: task.title,
+          difficulty: task.difficulty,
+          xp: task.awardedXp,
+          completedAt: task.completedAt ?? new Date(),
+        },
+      });
+      if (task.completedById !== user.id) {
+        await notifyReview(tx, {
+          type: "ORG_TASK_REOPENED",
+          userId: task.completedById,
+          organizationId: task.organizationId,
+          taskTitle: task.title,
+          actorName: user.firstName,
+          xp: task.awardedXp,
+        });
+      }
       return true;
     });
     if (!reopened) return { ok: false, error: "Esta tarea no está completada." };

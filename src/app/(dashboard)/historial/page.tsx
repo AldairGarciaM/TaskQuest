@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronDown, ChevronsUp, History, Target, Users } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronsUp, History, RotateCcw, Target, Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -8,6 +8,7 @@ import { addDays, relativeDayLabel } from "@/lib/calendar";
 import {
   getHistory,
   HISTORY_FILTERS,
+  historyXp,
   parseCursor,
   parseHistoryFilter,
   type HistoryFilter,
@@ -58,8 +59,22 @@ function href(filter: HistoryFilter, before?: string) {
   return query ? `/historial?${query}` : "/historial";
 }
 
-function xpOf(item: HistoryItem) {
-  return "xp" in item ? item.xp : 0;
+/** "+40 XP" in green, "−40 XP" in rose; nothing for zero. */
+function XpDelta({ xp, className }: { xp: number; className?: string }) {
+  if (xp === 0) return null;
+  return (
+    <span className={cn("font-semibold tabular-nums", xp > 0 ? "text-green-400" : "text-rose-300", className)}>
+      {xp > 0 ? `+${xp}` : `−${-xp}`} XP
+    </span>
+  );
+}
+
+/** "hoy", "ayer" or "el lun 26 oct" (lowercase, to follow "la habías completado"). */
+function completedLabel(iso: string, today: string) {
+  const key = dayKey(new Date(iso));
+  if (key === today) return "hoy";
+  if (key === addDays(today, -1)) return "ayer";
+  return `el ${dayHeading(key, today)}`;
 }
 
 interface HistoryPageProps {
@@ -126,18 +141,18 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
       ) : (
         <ol className="space-y-6">
           {days.map((day) => {
-            const xp = day.items.reduce((n, item) => n + xpOf(item), 0);
+            const xp = day.items.reduce((n, item) => n + historyXp(item), 0);
             return (
               <li key={day.key} aria-labelledby={`day-${day.key}`}>
                 <div className="mb-2 flex items-baseline justify-between px-1">
                   <h2 id={`day-${day.key}`} className="text-sm font-semibold text-slate-300 first-letter:uppercase">
                     {dayHeading(day.key, today)}
                   </h2>
-                  {xp > 0 && <span className="text-xs font-semibold text-green-400 tabular-nums">+{xp} XP</span>}
+                  <XpDelta xp={xp} className="text-xs" />
                 </div>
                 <ul className="divide-y divide-slate-800 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
                   {day.items.map((item) => (
-                    <HistoryRow key={`${item.kind}-${item.id}`} item={item} />
+                    <HistoryRow key={`${item.kind}-${item.id}`} item={item} today={today} />
                   ))}
                 </ul>
               </li>
@@ -160,7 +175,7 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
   );
 }
 
-function HistoryRow({ item }: { item: HistoryItem }) {
+function HistoryRow({ item, today }: { item: HistoryItem; today: string }) {
   const time = timeFormatter.format(new Date(item.at));
 
   let icon: React.ReactNode;
@@ -202,6 +217,23 @@ function HistoryRow({ item }: { item: HistoryItem }) {
         </>
       );
       break;
+    case "reopened":
+      icon = (
+        <span className="grid size-9 place-items-center rounded-xl bg-rose-500/15 text-rose-300">
+          <RotateCcw size={16} aria-hidden />
+        </span>
+      );
+      title = item.reopenedByMe ? <>Reabriste “{item.title}”</> : <>Reabrieron “{item.title}”</>;
+      meta = (
+        <>
+          <Link href={`/organizaciones/${item.organization.slug}`} className="hover:text-slate-200 hover:underline">
+            {item.organization.name}
+          </Link>
+          {!item.reopenedByMe && item.reopenedBy && <> · por {item.reopenedBy}</>}
+          {" · "}la habías completado {completedLabel(item.completedAt, today)}
+        </>
+      );
+      break;
     case "bonus": {
       const mission = DAILY_CATALOG[item.mission];
       icon = (
@@ -237,7 +269,7 @@ function HistoryRow({ item }: { item: HistoryItem }) {
     }
   }
 
-  const xp = xpOf(item);
+  const xp = historyXp(item);
 
   return (
     <li className="flex items-center gap-3 px-4 py-3">
@@ -247,7 +279,11 @@ function HistoryRow({ item }: { item: HistoryItem }) {
         <p className="mt-0.5 truncate text-xs text-slate-400">{meta}</p>
       </div>
       <div className="shrink-0 text-right">
-        {xp > 0 && <p className="text-sm font-semibold text-green-400 tabular-nums">+{xp} XP</p>}
+        {xp !== 0 && (
+          <p className="text-sm">
+            <XpDelta xp={xp} />
+          </p>
+        )}
         <p className="text-xs text-slate-500 tabular-nums">
           <time dateTime={item.at}>{time}</time>
         </p>

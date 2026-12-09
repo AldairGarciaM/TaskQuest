@@ -9,6 +9,7 @@ import {
   ClipboardList,
   Crown,
   MessageSquareWarning,
+  RotateCcw,
   UserPlus,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -61,6 +62,7 @@ const NOTIFICATION_ICON: Record<NotificationDTO["type"], { Icon: typeof Bell; cl
   ORG_OWNERSHIP_TRANSFERRED: { Icon: Crown, className: "bg-yellow-500/15 text-yellow-300" },
   ORG_TASK_ASSIGNED: { Icon: ClipboardList, className: "bg-sky-500/15 text-sky-300" },
   ORG_INVITATION_RECEIVED: { Icon: UserPlus, className: "bg-emerald-500/15 text-emerald-300" },
+  ORG_TASK_REOPENED: { Icon: RotateCcw, className: "bg-rose-500/15 text-rose-300" },
 };
 
 /** Where a notification leads: the organization, or (not a member yet) the invitations list. */
