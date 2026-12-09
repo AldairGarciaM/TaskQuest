@@ -61,7 +61,8 @@ describe("GET /api/notifications/stream", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/event-stream");
 
-    const feeds = (text: string) => text.split("event: feed\n").length - 1;
+    // Count only complete events: a chunk can end between the event line and its data.
+    const feeds = (text: string) => text.match(/event: feed\ndata: .*\n\n/g)?.length ?? 0;
     const pending = readUntil(res, controller, (text) => feeds(text) >= 2);
     // Let the first feed go out, then create a notification for the next check to pick up.
     await new Promise((resolve) => setTimeout(resolve, 300));

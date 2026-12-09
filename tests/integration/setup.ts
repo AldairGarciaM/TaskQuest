@@ -2,8 +2,10 @@ import { afterAll, beforeEach, vi } from "vitest";
 
 import { getTestDatabaseUrl } from "./test-db";
 
-// Must run before anything imports @/lib/prisma.
-process.env.DATABASE_URL = getTestDatabaseUrl();
+// Must run before anything imports @/lib/prisma. Every test file runs this in the same process,
+// so the resolved URL is kept in TEST_DATABASE_URL: otherwise each file would add "_test" again.
+process.env.TEST_DATABASE_URL = getTestDatabaseUrl();
+process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 
 // Server Actions call revalidatePath, which needs a Next.js request context.
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -36,5 +38,7 @@ beforeEach(async () => {
 
 afterAll(async () => {
   const { prisma } = await import("@/lib/prisma");
+  const { notificationHub } = await import("@/lib/notifications/listener");
+  await notificationHub.close();
   await prisma.$disconnect();
 });

@@ -54,7 +54,8 @@ src/app/(dashboard)/organizaciones/[slug]/miembros/page.tsx  dos columnas en lg 
 src/app/actions/account.ts  changePassword, updateProfile
 src/components/account/     ChangePasswordForm (tras cambiarla vuelve a iniciar sesión con la nueva vía signIn; si falla → login), EditProfileForm (nombre, apellidos, usuario, correo; valida en cliente, avisa si no hay cambios y pide confirmación con ConfirmDialog tone="primary")
 src/app/actions/notifications.ts  fetchNotifications (respaldo por sondeo de la campana), markNotificationsRead
-src/app/api/notifications/stream/route.ts  SSE de la campana: valida sesión (getServerSession + sessionVersion; 401 si no), manda `retry`, el feed al conectar y cada vez que cambia la firma (revisa cada 2,5 s), ping cada 20 s, se cierra a los 4 min (el navegador reconecta)
+src/app/api/notifications/stream/route.ts  SSE de la campana: valida sesión (getServerSession + sessionVersion; 401 si no), manda `retry`, el feed al conectar y cada vez que cambia la firma. Se suscribe a `notificationHub` y solo consulta cuando lo despierta (más una revisión de respaldo cada 60 s); si el hub no está escuchando, sondea cada 2,5 s. Ping cada 20 s, se cierra a los 4 min (el navegador reconecta)
+src/lib/notifications/listener.ts  NotificationHub: una conexión `pg` por proceso con `LISTEN notification_changed` (payload = userId) que despierta a los streams de ese usuario; reconecta con backoff (1 s → 30 s), despierta a todos al caerse (pasan a sondeo) y al volver (para ponerse al día); cierra la conexión tras 30 s sin suscriptores. `notificationHub` = singleton en globalThis
 src/app/actions/org-tasks.ts  createOrgTask, updateOrgTask, deleteOrgTask, claimOrgTask, releaseOrgTask, getTaskReviewers, submitOrgTask, approveOrgTask, rejectOrgTask, reopenOrgTask
 src/app/invitaciones/[token]/page.tsx  aceptar invitación (pública; con o sin sesión; noindex + no-referrer)
 src/app/actions/organizations.ts  createOrganization, inviteMember, revokeInvitation, changeMemberRole, removeMember, leaveOrganization, deleteOrganization, regenerateJoinCode, disableJoinCode, joinOrganizationByCode
@@ -241,6 +242,7 @@ Migraciones aplicadas: `20261026154201_init`, `20261026184433_daily_missions_ach
 | Organization | id, name, slug (unique), joinCode? (unique, sin guion; null = desactivado) | |
 | Membership | id, role (OrgRole), organizationId, userId | Único (organizationId, userId); un solo OWNER (el creador) |
 | OrgTask | id, title, description?, difficulty, xpReward, status (OrgTaskStatus: PENDING/IN_REVIEW/COMPLETED), dueDate?, selfAssigned, submittedAt?, reviewNote?, completedAt?, awardedXp, reviewedById?, assignedById? (gerente que asignó; null si libre o tomada de la bolsa), requestedReviewerId? (a quién se envió a revisión; se limpia al devolver/reabrir), organizationId, assigneeId?, createdById?, completedById? | assigneeId null = libre. Índices (organizationId, status), (assigneeId) |
+| Notification (trigger) | Trigger `notification_changed` (migración escrita a mano `notification_changed_trigger`): en INSERT/UPDATE/DELETE hace `pg_notify('notification_changed', userId)` | Postgres entrega al confirmar y une avisos iguales de la misma transacción |
 | Notification | id, type (NotificationType), taskTitle, xp, level?, note?, actorName?, dueDate? (nueva fecha si se movió), readAt?, createdAt, userId, organizationId | Copia los datos de la tarea (sobrevive a editarla o borrarla); cascade con User y Organization; índice (userId, createdAt); máx. 50 por usuario |
 | RateLimit | key (PK, p. ej. "login:account:<userId>"), count, resetAt (timestamptz) | Contadores de ventana fija; las vencidas se borran al azar (2 % de los hits). Las pruebas la truncan |
 | Invitation | id, email (minúsculas), role, tokenHash (unique, SHA-256), expiresAt, acceptedAt?, organizationId, invitedById? | Revocar = borrar; invitar de nuevo reemplaza la pendiente |
@@ -345,7 +347,8 @@ En curso — organizaciones (idea del usuario 2026-10-26)
 - [x] Avisar al miembro cuando su tarea se aprueba o se devuelve (campana + toast).
 - [x] Avisar al dueño/admin cuando le envían una tarea a revisión (el que la asignó o el elegido).
 - [x] Notificaciones en tiempo real (SSE, respaldo por sondeo) y avisos de asignación e invitación (aceptar/rechazar desde Organizaciones).
-- [ ] Notificaciones: si hay muchos usuarios conectados, cambiar la revisión cada 2,5 s por LISTEN/NOTIFY de Postgres o un servicio de pub/sub.
+- [x] Notificaciones: LISTEN/NOTIFY de Postgres en lugar de revisar cada 2,5 s por stream (trigger `notification_changed` + NotificationHub); sondeo solo como respaldo.
+- [ ] Al desplegar: LISTEN necesita una conexión directa a Postgres (no un pooler en modo transacción como PgBouncer/Supavisor :6543). Si la URL es de pooler, el hub no escucha y la campana vuelve al sondeo de 2,5 s; agregar una URL directa aparte si pasa.
 - [x] Las tareas de organización cuentan para la racha, no para misiones diarias (decisión del usuario).
 
 Prioridad 1 — entorno
@@ -397,6 +400,7 @@ Prioridad 4 — estabilidad
 - [x] Tests e2e de navegador (Playwright) para el flujo de UI.
 
 ## Historial
+- 2026-12-09: Rama `feat/notifications-listen-notify` (sobre `feat/history-reopened`): la campana en vivo usa LISTEN/NOTIFY (trigger + NotificationHub) con sondeo de respaldo. Arreglado `tests/integration/setup.ts` (cada archivo volvía a agregar `_test` a DATABASE_URL) y la prueba del stream (contaba eventos incompletos). 323 de Vitest + 7 e2e pasan, build OK.
 - 2026-12-09: Rama `feat/history-reopened` (sobre `test/e2e`): el historial registra las tareas de equipo reabiertas (migración `org_task_reopening`) y la campana avisa a quien la completó. 320 pruebas pasan, build OK.
 - 2026-12-08: Rama `test/e2e` (sobre `main`): 7 pruebas de navegador con Playwright. 7 e2e + 317 de Vitest pasan, build OK.
 - 2026-12-08: `feat/org-stats` (con las ramas apiladas) y `chore/visual-debt` fusionadas a `main` a petición del usuario.

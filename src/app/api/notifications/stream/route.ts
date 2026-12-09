@@ -1,14 +1,17 @@
 import { getServerSession } from "next-auth";
 
 import { authOptions } from "@/lib/auth";
+import { notificationHub } from "@/lib/notifications/listener";
 import { getNotificationFeed, getNotificationSignature } from "@/lib/notifications/server";
 import { isSessionCurrent } from "@/lib/session-version";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** How often the server looks for changes for this user. */
-const CHECK_MS = 2_500;
+/** How often the server looks for changes when it can't LISTEN (the listening connection is down). */
+const POLL_MS = 2_500;
+/** While LISTEN works, a check now and then anyway, in case a wake-up was lost. */
+const SAFETY_CHECK_MS = 60_000;
 /** A comment line now and then keeps proxies from closing an idle connection. */
 const HEARTBEAT_MS = 20_000;
 /**
@@ -20,7 +23,9 @@ const RETRY_MS = 3_000;
 
 /**
  * Server-Sent Events for the navbar bell: sends the notification feed (`event: feed`) right away
- * and again whenever it changes, so reviews and assignments show up within seconds.
+ * and again whenever it changes. A database trigger NOTIFYs each change and the process-wide
+ * listener wakes this stream up, so it only queries when something happened; if LISTEN isn't
+ * available it polls every few seconds instead.
  * Under /api the proxy doesn't run, so the session is checked here.
  */
 export async function GET(request: Request) {
@@ -32,10 +37,14 @@ export async function GET(request: Request) {
 
   const encoder = new TextEncoder();
   let closed = false;
-  const timers: ReturnType<typeof setTimeout>[] = [];
+  let nextCheck: ReturnType<typeof setTimeout> | undefined;
+  let lifetime: ReturnType<typeof setTimeout> | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
-  const stopTimers = () => {
-    timers.forEach(clearTimeout);
+  let unsubscribe = () => {};
+  const stop = () => {
+    unsubscribe();
+    clearTimeout(nextCheck);
+    clearTimeout(lifetime);
     clearInterval(heartbeat);
   };
 
@@ -47,14 +56,24 @@ export async function GET(request: Request) {
       const close = () => {
         if (closed) return;
         closed = true;
-        stopTimers();
+        stop();
         controller.close();
       };
       request.signal.addEventListener("abort", close);
+      if (request.signal.aborted) return close();
 
       let signature = "";
+      let checking = false;
+      let again = false;
       const check = async () => {
         if (closed) return;
+        // Wake-ups that arrive mid-check are folded into one more check right after.
+        if (checking) {
+          again = true;
+          return;
+        }
+        checking = true;
+        clearTimeout(nextCheck);
         try {
           const next = await getNotificationSignature(userId);
           if (next !== signature) {
@@ -64,20 +83,29 @@ export async function GET(request: Request) {
         } catch (error) {
           // A database hiccup: end the stream; the browser reconnects and starts fresh.
           console.error("notification stream check failed", error);
+          checking = false;
           close();
           return;
         }
-        if (!closed) timers.push(setTimeout(check, CHECK_MS));
+        checking = false;
+        if (closed) return;
+        if (again) {
+          again = false;
+          void check();
+          return;
+        }
+        nextCheck = setTimeout(check, notificationHub.listening ? SAFETY_CHECK_MS : POLL_MS);
       };
 
       send(`retry: ${RETRY_MS}\n\n`);
+      unsubscribe = notificationHub.subscribe(userId, () => void check());
       await check();
       heartbeat = setInterval(() => send(": ping\n\n"), HEARTBEAT_MS);
-      timers.push(setTimeout(close, LIFETIME_MS));
+      lifetime = setTimeout(close, LIFETIME_MS);
     },
     cancel() {
       closed = true;
-      stopTimers();
+      stop();
     },
   });
 
